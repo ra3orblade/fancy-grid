@@ -1617,7 +1617,6 @@
 .fg-menu {
 	display: flex;
 	flex-direction: column;
-	margin: calc(-1 * var(--fm-body-padding-y, 4px)) calc(-1 * var(--fm-body-padding-x, 4px));
 	color: var(--fg-fg);
 	font-size: var(--fg-font-size);
 	line-height: var(--fg-line-height);
@@ -1626,6 +1625,11 @@
 .dark .fg-menu,
 [data-theme="dark"] .fg-menu {
 	color-scheme: dark;
+}
+
+/* These bodies bring their own padding and full-width dividers, whatever padding the host's menu theme uses. */
+.fm-body:has(.fg-menu) {
+	padding: 0;
 }
 
 /* Carries a grid's theme class into the portal without adding a box. */
@@ -1883,7 +1887,10 @@
 .fg-segmented {
 	display: inline-flex;
 	flex: none;
+	align-items: center;
+	box-sizing: border-box;
 	gap: 2px;
+	min-height: 30px;
 	padding: 2px;
 	border-radius: var(--fg-radius);
 	background: var(--fg-control-hover-bg);
@@ -1895,7 +1902,7 @@
 }
 
 .fg-segmented[data-fill] button {
-	flex: 1 0 22%;
+	flex: 1 0 30%;
 	min-width: 0;
 	padding: 0 4px;
 }
