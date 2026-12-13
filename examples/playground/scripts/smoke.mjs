@@ -397,6 +397,8 @@ const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textCo
 
 	// Graph: the canvas belongs to a worker; the page only sees its size and the summary.
 	await tab('Graph');
+	// The view and its worker load on demand; give a cold server time to serve them.
+	await page.waitForSelector('.fg-graph-canvas, .fg-graph .fg-empty', { timeout: 30_000 });
 	await sleep(1500);
 	expect('graph: a canvas fills the view', await page.$$eval('.fg-graph-canvas', (l) => l.length), 1);
 	expect('graph: no fallback message', await page.$$eval('.fg-graph .fg-empty', (l) => l.length), 0);

@@ -17,6 +17,13 @@ export default defineConfig({
 		// One copy of React and of fancy-menus: the grid and the app must share the MenuProvider context.
 		dedupe: ['react', 'react-dom', '@react-fancy-menus/core'],
 	},
+	// The graph view loads on demand. Naming its dependencies up front keeps the dev server from
+	// discovering them on first use and reloading the page in the middle of a session.
+	optimizeDeps: {
+		include: ['d3-drag', 'd3-selection', 'd3-zoom', 'd3-force', 'pixi.js'].map(
+			(name) => `@react-fancy-grid/core > ${name}`
+		),
+	},
 	// The graph view's worker imports pixi, which splits into chunks: that needs a module worker.
 	worker: { format: 'es' },
 	server: {
