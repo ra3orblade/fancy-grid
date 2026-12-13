@@ -12,6 +12,9 @@ const browser = await puppeteer.launch({
 	// CI passes the runner's own Chrome, which has no shell mode (and a display that never sleeps).
 	headless: process.env.PUPPETEER_EXECUTABLE_PATH ? true : 'shell',
 	executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+	// The graph draws with WebGL in a worker. A machine without a GPU (CI) needs the software renderer,
+	// which current Chrome only uses when asked.
+	args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
 });
 const failures = [];
 let checks = 0;
