@@ -1,0 +1,165 @@
+/**
+ * ListView — one line per record: its title, then the properties it has.
+ * Same lines as the table (groups, add rows), without columns.
+ */
+
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { InsertPlacement, LineKind } from '../types/enums';
+import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
+import { DropZone, RecordDnd } from './dnd';
+import { useGridStore, useStoreState } from './hooks';
+import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+
+const ROW_HEIGHT = 40;
+const GROUP_HEIGHT = 40;
+const ADD_HEIGHT = 36;
+
+export function ListView<TRecord = any>() {
+	const store = useGridStore<TRecord>();
+	const state = useStoreState(store);
+	const view = store.view;
+	const lines = store.lines;
+	const columns = store.layout.columns;
+	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
+	const rootRef = useRef<HTMLDivElement>(null);
+	const scrollerRef = useRef<HTMLDivElement>(null);
+
+	const virtualizer = useVirtualizer({
+		count: lines.length,
+		getScrollElement: () => scrollerRef.current,
+		estimateSize: (i) => {
+			const kind = lines[i]!.kind;
+			return kind === LineKind.Record ? ROW_HEIGHT : kind === LineKind.AddRow ? ADD_HEIGHT : GROUP_HEIGHT;
+		},
+		getItemKey: (i) => lines[i]!.id,
+		overscan: 10,
+	});
+	const items = virtualizer.getVirtualItems();
+
+	useViewWiring(store, rootRef, (line) => {
+		const index = store.lines.indexOf(line);
+		if (index !== -1) virtualizer.scrollToIndex(index, { align: 'auto' });
+	});
+	useLayoutEffect(() => {
+		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+	}, [state.scrollRev]);
+	const visible = items.flatMap((item) => lines[item.index] ?? []);
+	useLoadMore(store, lines, visible, !!state.groups);
+
+	const handlers = cardHandlers(store, rootRef);
+	const selected = useMemo(() => new Set(state.selection), [state.selection]);
+	const rowClassName = store.config.chrome?.rowClassName;
+	const empty = !state.loading && lines.every((l) => l.kind !== LineKind.Record && l.kind !== LineKind.GroupHeader);
+	const emptyState = store.config.chrome?.emptyState;
+
+	return (
+		<RecordDnd store={store}>
+			{(dnd) => (
+				<div
+					ref={rootRef}
+					className="fg-grid fg-list"
+					role="grid"
+					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
+					tabIndex={0}
+					aria-label={view.name}
+					aria-rowcount={store.total ?? store.nav.rows.length}
+					aria-busy={state.loading || undefined}
+					aria-activedescendant={activeCellId(store, idPrefix)}
+					data-loading={state.loading || undefined}
+					data-dragging={dnd.ids.length ? '' : undefined}
+					onKeyDown={(e) => handleGridKeyDown(store, e)}
+					onCopy={(e) => handleCopy(store, e)}
+					onCut={(e) => handleCopy(store, e, true)}
+					onPaste={(e) => handlePaste(store, e)}
+				>
+					<div ref={scrollerRef} className="fg-scroller">
+						<div className="fg-body" style={{ height: virtualizer.getTotalSize() }} {...handlers}>
+							{items.map((item) => {
+								const line = lines[item.index];
+								if (!line) return null;
+								const style: CSSProperties = {
+									transform: `translateY(${item.start}px)`,
+									height: item.size,
+								};
+
+								if (line.kind === LineKind.Record) {
+									const isActive = state.activeCell?.lineId === line.id;
+									return (
+										<Card
+											key={line.id}
+											store={store}
+											line={line}
+											columns={columns}
+											idPrefix={idPrefix}
+											activeKey={isActive ? state.activeCell!.key : null}
+											editing={state.editing?.cell.lineId === line.id ? state.editing : null}
+											selected={selected.has(line.recordId)}
+											className={`fg-row fg-list-row ${rowClassName?.(line.record, store.ctx) ?? ''}`}
+											style={style}
+											dragging={dnd.ids.includes(line.recordId)}
+											drop={dnd.valid && dnd.lineId === line.id ? dnd.edge : undefined}
+										/>
+									);
+								}
+								if (line.kind === LineKind.GroupHeader) {
+									return (
+										<DropZone
+											store={store}
+											id={line.id}
+											data={{
+												lineId: line.id,
+												groupId: line.group.id,
+												placement: InsertPlacement.Start,
+											}}
+											state={dnd}
+											key={line.id}
+											className="fg-row fg-group"
+											style={style}
+											data-collapsed={line.collapsed || undefined}
+										>
+											<GroupToggle store={store} group={line.group} collapsed={line.collapsed} />
+										</DropZone>
+									);
+								}
+								if (line.kind === LineKind.AddRow) {
+									return (
+										<DropZone
+											store={store}
+											id={line.id}
+											data={{
+												lineId: line.id,
+												groupId: line.groupId,
+												placement: InsertPlacement.End,
+											}}
+											state={dnd}
+											key={line.id}
+											className="fg-row fg-add"
+											style={style}
+										>
+											<AddButton store={store} groupId={line.groupId} />
+										</DropZone>
+									);
+								}
+								return null;
+							})}
+						</div>
+						{empty ? (
+							<div className="fg-empty">
+								{typeof emptyState === 'function'
+									? emptyState(store.ctx)
+									: (emptyState ??
+										store.t(state.search || view.filter.rules.length ? 'noResults' : 'noRecords'))}
+							</div>
+						) : null}
+					</div>
+					{state.loading ? (
+						<div className="fg-loading" role="status">
+							{store.t('loading')}
+						</div>
+					) : null}
+				</div>
+			)}
+		</RecordDnd>
+	);
+}

@@ -1,0 +1,193 @@
+/**
+ * Normalise view state against the declared properties: fill defaults, drop
+ * references to removed properties, append new ones.
+ */
+
+import {
+	AggregateKind,
+	CardSize,
+	ChartKind,
+	ChartSort,
+	DateBucket,
+	PropertyKind,
+	RowHeight,
+	ViewKind,
+} from '../types/enums';
+import type { PropertySpec } from '../types/property';
+import type { ChartState, FilterGroup, FilterNode, GraphState, ViewInit, ViewProperty, ViewState } from '../types/view';
+import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from './chart';
+import { defaultWidth } from './columns';
+import { emptyFilter, isFilterGroup } from './filter';
+import { defaultLinkKeys, graphColorProperties, graphLinkProperties } from './graph';
+
+let seq = 0;
+/** Short unique id for rules, views and groups. */
+export function uid(prefix = 'id'): string {
+	seq += 1;
+	return `${prefix}_${Date.now().toString(36)}${seq.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export interface NormalizeOptions {
+	frozenCount?: number;
+	frozenMax?: number;
+	rowHeight?: RowHeight;
+}
+
+function pruneFilter(group: FilterGroup, keys: Set<string>): FilterGroup {
+	const rules: FilterNode[] = [];
+	for (const node of group.rules) {
+		if (isFilterGroup(node)) rules.push(pruneFilter(node, keys));
+		else if (keys.has(node.key)) rules.push(node);
+	}
+	return { ...group, rules };
+}
+
+export function normalizeProperties(
+	listed: Array<Partial<ViewProperty> & { key: string }> | undefined,
+	properties: PropertySpec[]
+): ViewProperty[] {
+	const usable = properties.filter((p) => !p.hidden);
+	const byKey = new Map(usable.map((p) => [p.key, p]));
+	const out: ViewProperty[] = [];
+	const seen = new Set<string>();
+
+	for (const item of listed ?? []) {
+		const property = byKey.get(item.key);
+		if (!property || seen.has(item.key)) continue;
+		seen.add(item.key);
+		out.push({
+			...item,
+			key: item.key,
+			visible: property.primary ? true : (item.visible ?? true),
+			width: item.width ?? defaultWidth(property),
+		});
+	}
+	// Properties the view does not know yet: appended, visible unless a list was given or defaultHidden.
+	for (const property of usable) {
+		if (seen.has(property.key)) continue;
+		const entry: ViewProperty = {
+			key: property.key,
+			visible: property.primary ? true : !property.defaultHidden && !listed?.length,
+			width: defaultWidth(property),
+		};
+		if (property.primary) out.unshift(entry);
+		else out.push(entry);
+	}
+	return out;
+}
+
+const VIEW_KINDS = Object.values(ViewKind);
+const CARD_SIZES = Object.values(CardSize);
+
+/** Properties that can supply a card's cover image: files and links. */
+export function coverProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
+	return properties.filter((p) => !p.hidden && (p.kind === PropertyKind.File || p.kind === PropertyKind.Url));
+}
+
+const pick = <T>(list: T[], value: unknown, fallback: T): T => (list.includes(value as T) ? (value as T) : fallback);
+
+/** Chart options with defaults filled in and removed properties dropped. */
+export function normalizeChart(init: Partial<ChartState> | undefined, properties: PropertySpec[]): ChartState {
+	const categories = chartCategoryProperties(properties);
+	const values = chartValueProperties(properties);
+	const has = (list: PropertySpec[], key: string | undefined) => !!key && list.some((p) => p.key === key);
+	const fallback = categories.find((p) => p.kind === PropertyKind.Select) ?? categories[0];
+	const xKey = has(categories, init?.xKey) ? init!.xKey : fallback?.key;
+	return {
+		kind: pick(Object.values(ChartKind), init?.kind, ChartKind.Bar),
+		xKey,
+		yKey: has(values, init?.yKey) ? init!.yKey : undefined,
+		aggregate: pick(CHART_AGGREGATES, init?.aggregate, AggregateKind.Sum),
+		seriesKey: has(categories, init?.seriesKey) && init!.seriesKey !== xKey ? init!.seriesKey : undefined,
+		stacked: init?.stacked ?? true,
+		dateBucket: pick(Object.values(DateBucket), init?.dateBucket, DateBucket.Month),
+		sort: pick(Object.values(ChartSort), init?.sort, ChartSort.Natural),
+		showValues: init?.showValues ?? false,
+		showLegend: init?.showLegend ?? true,
+		showEmpty: init?.showEmpty ?? true,
+	};
+}
+
+/** Graph options with defaults filled in and removed properties dropped. */
+export function normalizeGraph(init: Partial<GraphState> | undefined, properties: PropertySpec[]): GraphState {
+	const links = new Set(graphLinkProperties(properties).map((p) => p.key));
+	return {
+		linkKeys: init?.linkKeys ? init.linkKeys.filter((key) => links.has(key)) : defaultLinkKeys(properties),
+		colorKey: graphColorProperties(properties).some((p) => p.key === init?.colorKey) ? init!.colorKey : undefined,
+		showLabels: init?.showLabels ?? true,
+	};
+}
+
+export function normalizeView(init: ViewInit, properties: PropertySpec[], options: NormalizeOptions = {}): ViewState {
+	const keys = new Set(properties.filter((p) => !p.hidden).map((p) => p.key));
+	const frozenMax = options.frozenMax ?? Number.POSITIVE_INFINITY;
+	const groupBy = init.groupBy && keys.has(init.groupBy.key) ? init.groupBy : undefined;
+	return {
+		id: init.id,
+		name: init.name ?? 'View',
+		kind: VIEW_KINDS.includes(init.kind as ViewKind) ? (init.kind as ViewKind) : ViewKind.Grid,
+		properties: normalizeProperties(init.properties, properties),
+		filter: pruneFilter(init.filter ?? emptyFilter(), keys),
+		sorts: (init.sorts ?? []).filter((s) => keys.has(s.key)),
+		groupBy: groupBy && {
+			key: groupBy.key,
+			collapsed: groupBy.collapsed ?? [],
+			hidden: groupBy.hidden ?? [],
+			order: groupBy.order ?? [],
+		},
+		frozenCount: Math.max(0, Math.min(frozenMax, init.frozenCount ?? options.frozenCount ?? 1)),
+		rowHeight: init.rowHeight ?? options.rowHeight ?? RowHeight.Short,
+		wrap: init.wrap ?? false,
+		manualOrder: init.manualOrder,
+		card: {
+			size: CARD_SIZES.includes(init.card?.size as CardSize) ? (init.card!.size as CardSize) : CardSize.Medium,
+			coverKey: coverProperties(properties).some((p) => p.key === init.card?.coverKey)
+				? init.card!.coverKey
+				: undefined,
+		},
+		chart: normalizeChart(init.chart, properties),
+		graph: normalizeGraph(init.graph, properties),
+	};
+}
+
+export function normalizeViews(
+	inits: ViewInit[] | undefined,
+	properties: PropertySpec[],
+	options: NormalizeOptions = {}
+): ViewState[] {
+	const list = inits?.length ? inits : [{ id: 'default', name: 'All' }];
+	return list.map((v) => normalizeView(v, properties, options));
+}
+
+/** Immutable update of one filter node by id. Returning null from `fn` removes it. */
+export function updateFilterNode(
+	group: FilterGroup,
+	id: string,
+	fn: (node: FilterNode) => FilterNode | null
+): FilterGroup {
+	const rules: FilterNode[] = [];
+	for (const node of group.rules) {
+		if (node.id === id) {
+			const next = fn(node);
+			if (next) rules.push(next);
+		} else if (isFilterGroup(node)) rules.push(updateFilterNode(node, id, fn));
+		else rules.push(node);
+	}
+	return { ...group, rules };
+}
+
+/** Immutable append of a node to the group with id `groupId` (the root included). */
+export function appendFilterNode(group: FilterGroup, groupId: string, node: FilterNode): FilterGroup {
+	if (group.id === groupId) return { ...group, rules: [...group.rules, node] };
+	return {
+		...group,
+		rules: group.rules.map((child) => (isFilterGroup(child) ? appendFilterNode(child, groupId, node) : child)),
+	};
+}
+
+/** How many group levels sit under `group`; 0 for a flat rule list. */
+export function filterDepth(group: FilterGroup): number {
+	let depth = 0;
+	for (const node of group.rules) if (isFilterGroup(node)) depth = Math.max(depth, 1 + filterDepth(node));
+	return depth;
+}

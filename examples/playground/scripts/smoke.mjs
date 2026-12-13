@@ -1,0 +1,443 @@
+// Drives the playground in headless Chrome and checks the main behaviours.
+// Needs the dev server on port 5181:  bun run dev  (then)  bun scripts/smoke.mjs
+import puppeteer from 'puppeteer';
+
+const BASE = process.env.FG_BASE_URL ?? 'http://localhost:5181';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const cell = (row, key) => `.fg-body .fg-row[data-index="${row}"] [data-key="${key}"]`;
+
+const browser = await puppeteer.launch({
+	// The headless shell paints without a display; full headless Chrome stops
+	// producing frames when the screen sleeps, which hangs every click.
+	// CI passes the runner's own Chrome, which has no shell mode (and a display that never sleeps).
+	headless: process.env.PUPPETEER_EXECUTABLE_PATH ? true : 'shell',
+	executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+});
+const failures = [];
+let checks = 0;
+
+async function open(example) {
+	const page = await browser.newPage();
+	await page.setViewport({ width: 1400, height: 800 });
+	page.on('pageerror', (e) => failures.push(`${example}: page error: ${e.message}`));
+	page.on('console', (m) => {
+		if (m.type() === 'error' && !m.text().includes('favicon')) failures.push(`${example}: console: ${m.text()}`);
+	});
+	await page.goto(`${BASE}/?example=${example}`, { waitUntil: 'networkidle0' });
+	await page.evaluate(() => localStorage.clear());
+	await page.reload({ waitUntil: 'networkidle0' });
+	await page.waitForSelector('.fg-body .fg-row');
+	return page;
+}
+
+function expect(name, actual, expected) {
+	checks++;
+	const ok = typeof expected === 'function' ? expected(actual) : JSON.stringify(actual) === JSON.stringify(expected);
+	if (!ok) failures.push(`${name}: got ${JSON.stringify(actual)}`);
+	console.log(`${ok ? '✓' : '✗'} ${name}`);
+}
+
+const rowCount = (page) => page.$eval('.fg-grid', (el) => Number(el.getAttribute('aria-rowcount')));
+const text = (page, selector) => page.$eval(selector, (el) => el.textContent);
+const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textContent.trim()));
+
+// ── In-memory example ───────────────────────────────────────────────────
+{
+	const page = await open('tasks');
+	expect('tasks: renders 400 records plus header', await rowCount(page), 401);
+	expect('tasks: rows are virtualised', await page.$$eval('.fg-body > .fg-row', (l) => l.length), (n) => n < 60);
+
+	// Keyboard: select, move, type to edit, commit.
+	await page.click(cell(1, 'name'));
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	expect(
+		'tasks: arrows move the active cell',
+		await page.$eval('.fg-cell[data-active]', (el) => el.dataset.key),
+		'points'
+	);
+	await page.keyboard.type('42');
+	await page.keyboard.press('Enter');
+	await sleep(100);
+	expect('tasks: typing edits and Enter commits', await text(page, cell(1, 'points')), '42');
+	expect('tasks: focus returns to the grid', await page.evaluate(() => document.activeElement?.className), 'fg-grid');
+
+	// Range selection and copy.
+	await page.click(cell(1, 'points'));
+	await page.keyboard.down('Shift');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.up('Shift');
+	expect('tasks: Shift+arrow extends a range', await page.$$eval('.fg-cell[data-in-range]', (l) => l.length), 2);
+	const copied = await page.evaluate(() => {
+		const dt = new DataTransfer();
+		document
+			.querySelector('.fg-grid')
+			.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true }));
+		return dt.getData('text/plain');
+	});
+	expect('tasks: copy writes TSV', copied.split('\n')[0], '42');
+
+	// Paste.
+	await page.click(cell(3, 'name'));
+	await page.evaluate(() => {
+		const dt = new DataTransfer();
+		dt.setData('text/plain', 'Pasted A\nPasted B');
+		document
+			.querySelector('.fg-grid')
+			.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+	});
+	await sleep(100);
+	expect(
+		'tasks: paste fills cells downwards',
+		[await text(page, `${cell(3, 'name')} .fg-text`), await text(page, `${cell(4, 'name')} .fg-text`)],
+		['Pasted A', 'Pasted B']
+	);
+	await page.keyboard.press('Escape');
+
+	// Select menu.
+	await page.click(cell(2, 'status'));
+	await page.keyboard.press('Enter');
+	await sleep(300);
+	expect('tasks: Enter on a select cell opens its menu', await page.$$eval('.fg-menu-option', (l) => l.length), 5);
+	await page.keyboard.press('Escape');
+	await sleep(200);
+
+	// Date picker.
+	await page.click(cell(0, 'due'));
+	await page.keyboard.press('Enter');
+	await sleep(350);
+	expect('tasks: Enter on a date cell opens the calendar', await page.$$eval('.fg-cal-day', (l) => l.length), 42);
+	const dueBefore = await text(page, cell(0, 'due'));
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('Enter');
+	await sleep(300);
+	expect(
+		'tasks: arrow + Enter picks the next day',
+		await text(page, cell(0, 'due')),
+		(t) => t !== dueBefore && t !== ''
+	);
+	expect('tasks: picking a date closes the calendar', await page.$$eval('.fg-cal', (l) => l.length), 0);
+
+	// Column header menu → sort.
+	await page.click('.fg-head [data-key="points"]');
+	await sleep(300);
+	expect('tasks: header menu lists actions', (await menuRows(page))[1], 'Sort descending');
+	await (await page.$$('.fm-row'))[1].click();
+	await sleep(200);
+	expect('tasks: sort descending', await text(page, cell(0, 'points')), '42');
+
+	// Filter.
+	await page.click('.fg-toolbar-item[data-kind="filter"] button');
+	await sleep(300);
+	await page.click('.fg-menu-action');
+	await sleep(100);
+	await page.type('.fg-rule-value .fg-menu-input', 'billing');
+	await sleep(200);
+	expect('tasks: filter narrows the rows', await rowCount(page), (n) => n > 1 && n < 401);
+	expect('tasks: filter bar shows chips', await page.$$eval('.fg-chip', (l) => l.length), 2);
+	await page.keyboard.press('Escape');
+	await sleep(200);
+	await page.click('.fg-chip-clear');
+	await sleep(100);
+	expect('tasks: clear all restores the rows', await rowCount(page), 401);
+
+	// Column resize.
+	const before = await page.$eval('.fg-head [data-key="status"]', (el) => el.offsetWidth);
+	const handle = await (await page.$('.fg-head [data-key="status"] .fg-resize')).boundingBox();
+	await page.mouse.move(handle.x + 3, handle.y + 10);
+	await page.mouse.down();
+	await page.mouse.move(handle.x + 83, handle.y + 10, { steps: 4 });
+	await page.mouse.up();
+	await sleep(100);
+	expect(
+		'tasks: column resize',
+		(await page.$eval('.fg-head [data-key="status"]', (el) => el.offsetWidth)) - before,
+		80
+	);
+	expect('tasks: resizing does not open the header menu', (await menuRows(page)).length, 0);
+
+	// Row selection and delete.
+	await page.hover(cell(0, 'name'));
+	await page.click('.fg-body .fg-row[data-index="0"] .fg-row-check');
+	expect('tasks: selection bar', await text(page, '.fg-selection-bar'), (t) => t.startsWith('1 selected'));
+	await page.click('.fg-selection-bar [data-danger]');
+	await sleep(150);
+	expect('tasks: delete selected', await rowCount(page), 400);
+
+	// New record.
+	await page.click('.fg-toolbar-item[data-kind="new"] button');
+	await sleep(300);
+	await page.keyboard.type('Brand new task');
+	await page.keyboard.press('Enter');
+	await sleep(150);
+	expect('tasks: New creates a record', await rowCount(page), 401);
+
+	// Grouped view, and persistence across a reload.
+	await page.click('.fg-tab:nth-of-type(2)');
+	await sleep(300);
+	expect(
+		'tasks: grouped view shows group headers',
+		await page.$$eval('.fg-group-toggle', (l) => l.length),
+		(n) => n >= 1
+	);
+	await page.reload({ waitUntil: 'networkidle0' });
+	await page.waitForSelector('.fg-body .fg-row');
+	expect(
+		'tasks: the active view survives a reload',
+		await page.$eval('.fg-tab[data-active]', (el) => el.textContent),
+		'By status'
+	);
+	await page.close();
+}
+
+// ── Remote example ──────────────────────────────────────────────────────
+{
+	const page = await open('remote');
+	expect('remote: total comes from the server', await rowCount(page), 100001);
+	expect(
+		'remote: no New button without source.create',
+		await page.$$eval('.fg-toolbar-item[data-kind="new"]', (l) => l.length),
+		0
+	);
+	const height = () => page.$eval('.fg-body', (el) => Number.parseInt(el.style.height));
+	const first = await height();
+	await page.$eval('.fg-scroller', (el) => {
+		el.scrollTop = el.scrollHeight;
+	});
+	await sleep(900);
+	expect('remote: scrolling loads the next page', await height(), (h) => h > first);
+
+	await page.click('.fg-toolbar-item[data-kind="group"] button');
+	await sleep(300);
+	await (await page.$$('.fm-row'))[1].click();
+	await sleep(1500);
+	expect('remote: grouping resets scroll', await page.$eval('.fg-scroller', (el) => el.scrollTop), 0);
+	expect('remote: server-side groups', await text(page, '.fg-group-toggle'), (t) => t.startsWith('Backlog'));
+	await page.close();
+}
+
+// ── Layouts, nested filters, accessibility ──────────────────────────────
+{
+	const page = await open('tasks');
+	const tab = async (name) => {
+		await page.evaluate(
+			(n) => [...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === n).click(),
+			name
+		);
+		await sleep(400);
+	};
+	const clickText = (selector, label) =>
+		page.evaluate(
+			(s, l) => [...document.querySelectorAll(s)].find((el) => el.textContent.trim() === l)?.click(),
+			selector,
+			label
+		);
+	const groupCounts = () =>
+		page.$$eval('.fg-board-column .fg-group-count', (l) => l.map((el) => Number(el.textContent)));
+
+	// The grid points assistive tech at the active cell.
+	await page.click(cell(2, 'status'));
+	await page.keyboard.press('ArrowRight');
+	expect(
+		'a11y: aria-activedescendant follows the active cell',
+		await page.$eval(
+			'.fg-grid',
+			(el) => document.getElementById(el.getAttribute('aria-activedescendant'))?.dataset.key
+		),
+		'tags'
+	);
+	await page.keyboard.press('Escape');
+
+	// Nested filter group.
+	await page.click('.fg-toolbar-item[data-kind="filter"] button');
+	await sleep(300);
+	await clickText('.fg-menu-action', 'Add filter');
+	await clickText('.fg-menu-action', 'Add group');
+	await sleep(150);
+	expect('filter: a nested group is framed', await page.$$eval('.fg-rule-group .fg-rule', (l) => l.length), 1);
+	expect(
+		'filter: badge counts nested rules',
+		await text(page, '.fg-toolbar-item[data-kind="filter"] .fg-badge'),
+		'2'
+	);
+	await page.click('.fg-rule[data-group] > .fg-menu-remove');
+	await sleep(100);
+	expect('filter: removing the group keeps the rest', await page.$$eval('.fg-rule', (l) => l.length), 1);
+	await clickText('.fg-menu-action', 'Clear all');
+	await page.keyboard.press('Escape');
+	await sleep(200);
+
+	// Board: columns per status, cards virtualised, drag changes the group.
+	await tab('Board');
+	expect('board: one column per group', await page.$$eval('.fg-board-column', (l) => l.length), 6);
+	expect('board: cards are virtualised', await page.$$eval('.fg-card', (l) => l.length), (n) => n > 6 && n < 150);
+	const before = await groupCounts();
+	const from = await (await page.$('.fg-board-column:nth-child(1) .fg-card')).boundingBox();
+	const to = await (await page.$('.fg-board-column:nth-child(3) .fg-card')).boundingBox();
+	await page.mouse.move(from.x + 80, from.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 120, from.y + 30, { steps: 3 });
+	await page.mouse.move(to.x + 80, to.y + 8, { steps: 6 });
+	expect('board: drop position is marked', await page.$$eval('.fg-card[data-drop]', (l) => l.length), 1);
+	await page.mouse.up();
+	await sleep(300);
+	const after = await groupCounts();
+	expect('board: dragging a card moves it between groups', [after[0] - before[0], after[2] - before[2]], [-1, 1]);
+	expect('board: a drag does not start editing', await page.$$eval('[data-editing]', (l) => l.length), 0);
+
+	await page.click('.fg-board-column:nth-child(2) .fg-card .fg-field[data-title]');
+	await sleep(150);
+	await page.keyboard.type('Renamed on the board');
+	await page.keyboard.press('Enter');
+	await sleep(200);
+	expect(
+		'board: a card title edits in place',
+		await text(page, '.fg-board-column:nth-child(2) .fg-card .fg-field[data-title]'),
+		'Renamed on the board'
+	);
+
+	// Rows and cards drag with dnd-kit in every layout.
+	const dragTo = async (from, to) => {
+		const a = await (await page.$(from.selector)).boundingBox();
+		const b = await (await page.$(to.selector)).boundingBox();
+		await page.mouse.move(a.x + a.width * (from.x ?? 0.5), a.y + a.height * (from.y ?? 0.5));
+		await page.mouse.down();
+		await page.mouse.move(a.x + a.width * (from.x ?? 0.5) + 10, a.y + a.height * (from.y ?? 0.5) + 10, {
+			steps: 3,
+		});
+		await page.mouse.move(b.x + b.width * (to.x ?? 0.5), b.y + b.height * (to.y ?? 0.5), { steps: 8 });
+		await sleep(150);
+		const ghost = await page.$$eval('.fg-drag-ghost', (l) => l.length);
+		await page.mouse.up();
+		await sleep(300);
+		return ghost;
+	};
+	const firstTitles = (selector) =>
+		page.$$eval(`${selector} [data-title]`, (l) => l.slice(0, 3).map((el) => el.textContent));
+
+	await tab('List');
+	const listOrder = await firstTitles('.fg-list-row');
+	expect(
+		'list: a drag shows a ghost',
+		await dragTo({ selector: '.fg-list-row:nth-child(1)' }, { selector: '.fg-list-row:nth-child(3)', y: 0.8 }),
+		1
+	);
+	expect('list: dragging a row reorders it', await firstTitles('.fg-list-row'), [
+		listOrder[1],
+		listOrder[2],
+		listOrder[0],
+	]);
+
+	await tab('Gallery');
+	const cardOrder = await firstTitles('.fg-gallery .fg-card');
+	await dragTo(
+		{ selector: '.fg-gallery-row .fg-card:nth-child(1)', y: 0.3 },
+		{ selector: '.fg-gallery-row .fg-card:nth-child(3)', x: 0.8, y: 0.3 }
+	);
+	expect('gallery: dragging a card reorders it', await firstTitles('.fg-gallery .fg-card'), [
+		cardOrder[1],
+		cardOrder[2],
+		cardOrder[0],
+	]);
+
+	// Gallery: covers, and the layout menu.
+	expect('gallery: covers render', await page.$$eval('.fg-card-cover img', (l) => l.length), (n) => n > 0);
+	const perRow = () => page.$eval('.fg-gallery-row', (el) => el.children.length);
+	const medium = await perRow();
+	await page.click('.fg-tab[data-active]');
+	await sleep(300);
+	await clickText('.fg-segmented button', 'Small');
+	await sleep(300);
+	expect('gallery: smaller cards fit more per row', await perRow(), (n) => n > medium);
+	await clickText('.fg-segmented button', 'List');
+	await sleep(400);
+	expect(
+		'layout: the menu switches a view to a list',
+		await page.$$eval('.fg-list-row', (l) => l.length),
+		(n) => n > 5
+	);
+	await clickText('.fg-segmented button', 'Gallery');
+	await page.keyboard.press('Escape');
+	await sleep(300);
+
+	// List.
+	await tab('List');
+	expect('list: rows are virtualised', await page.$$eval('.fg-list-row', (l) => l.length), (n) => n > 5 && n < 80);
+	const tick = '.fg-list-row .fg-field[data-kind="checkbox"] .fg-check';
+	const wasChecked = await page.$eval(tick, (el) => el.dataset.checked === 'true');
+	await page.click(tick);
+	await sleep(200);
+	expect(
+		'list: a checkbox toggles from the row',
+		await page.$eval(tick, (el) => el.dataset.checked === 'true'),
+		!wasChecked
+	);
+
+	// Chart: bars per category and series, a tooltip, and a different kind from the settings.
+	await tab('Chart');
+	expect('chart: draws stacked bars', (await page.$$eval('.fg-chart-bar', (l) => l.length)) > 6, true);
+	expect('chart: has a legend for its series', (await page.$$eval('.fg-chart-legend li', (l) => l.length)) > 1, true);
+	const band = await (await page.$('.fg-chart-hit')).boundingBox();
+	await page.mouse.move(band.x + band.width / 2, band.y + band.height / 2);
+	await sleep(150);
+	expect('chart: hovering a category shows its values', await text(page, '.fg-chart-tip-title'), 'Backlog');
+	await page.evaluate(() => document.querySelector('.fg-tab[aria-selected="true"]').click());
+	await sleep(300);
+	await page.select('select[aria-label="Chart type"]', 'donut');
+	await sleep(300);
+	expect('chart: switches to a donut', (await page.$$eval('.fg-chart-slice', (l) => l.length)) > 2, true);
+	await page.select('select[aria-label="Chart type"]', 'bar');
+	await page.keyboard.press('Escape');
+	await sleep(200);
+
+	// Graph: the canvas belongs to a worker; the page only sees its size and the summary.
+	await tab('Graph');
+	await sleep(1500);
+	expect('graph: a canvas fills the view', await page.$$eval('.fg-graph-canvas', (l) => l.length), 1);
+	expect('graph: no fallback message', await page.$$eval('.fg-graph .fg-empty', (l) => l.length), 0);
+	expect(
+		'graph: counts records and links',
+		/^400 records · \d+ links$/.test(await text(page, '.fg-graph-summary')),
+		true
+	);
+	// Hovering the centre of the layout finds a node sooner or later; the worker reports it back.
+	const surface = await (await page.$('.fg-graph-surface')).boundingBox();
+	let hovered = false;
+	for (let i = 0; i < 400 && !hovered; i++) {
+		const angle = i * 2.4;
+		const r = 4 * Math.sqrt(i);
+		await page.mouse.move(
+			surface.x + surface.width / 2 + Math.cos(angle) * r,
+			surface.y + surface.height / 2 + Math.sin(angle) * r
+		);
+		if (i % 8 === 7) {
+			await sleep(40);
+			hovered = await page.$eval('.fg-graph-surface', (el) => el.hasAttribute('data-hover'));
+		}
+	}
+	expect('graph: the worker reports the node under the pointer', hovered, true);
+	await page.close();
+}
+
+// ── Customised example ──────────────────────────────────────────────────
+{
+	const page = await open('custom');
+	expect('custom: view tabs are off', await page.$$eval('.fg-tab', (l) => l.length), 0);
+	expect('custom: add row is off', await page.$$eval('.fg-add', (l) => l.length), 0);
+	expect('custom: two frozen columns', await page.$$eval('.fg-head [data-frozen]', (l) => l.length), 2);
+	expect('custom: translated toolbar', await text(page, '.fg-toolbar-item[data-kind="filter"]'), 'Filtern');
+	await page.click(cell(1, 'progress'));
+	await page.keyboard.press('Enter');
+	await sleep(100);
+	expect('custom: custom editor renders', await page.$$eval('.fg-body input[type="range"]', (l) => l.length), 1);
+	await page.close();
+}
+
+await browser.close();
+console.log(`\n${checks - failures.length}/${checks} checks passed`);
+if (failures.length) {
+	console.error(failures.map((f) => `  ✗ ${f}`).join('\n'));
+	process.exit(1);
+}

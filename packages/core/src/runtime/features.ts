@@ -1,0 +1,126 @@
+/**
+ * Resolve `FeaturesConfig` (boolean | options) into flat, fully-defaulted flags.
+ */
+
+import { DEFAULT_GROUP_KINDS } from '../engine/group';
+import { InsertPlacement, type PropertyKind, RowHeight, RowOpenTrigger, SelectionMode, ViewKind } from '../types/enums';
+import type { Feature, FeaturesConfig } from '../types/features';
+
+export interface ResolvedFeatures {
+	columnResize: boolean;
+	columnReorder: boolean;
+	columnVisibility: boolean;
+	frozen: { enabled: boolean; count: number; max: number; userConfigurable: boolean };
+	stickyHeader: boolean;
+	rowSelection: { enabled: boolean; mode: SelectionMode; checkboxColumn: boolean };
+	rowReorder: boolean;
+	cellNavigation: boolean;
+	rangeSelection: boolean;
+	clipboard: { copy: boolean; paste: boolean; cut: boolean; copyHeaders: boolean };
+	editing: boolean;
+	grouping: { enabled: boolean; allowedKinds: PropertyKind[]; footers: boolean; showEmpty: boolean };
+	aggregates: boolean;
+	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
+	search: { enabled: boolean; debounceMs: number; keys?: string[] };
+	filtering: { enabled: boolean; nested: boolean };
+	sorting: { enabled: boolean; multi: boolean };
+	wrap: boolean;
+	rowHeight: { enabled: boolean; options: RowHeight[]; default: RowHeight };
+	views: {
+		enabled: boolean;
+		create: boolean;
+		rename: boolean;
+		duplicate: boolean;
+		remove: boolean;
+		reorder: boolean;
+		kinds: ViewKind[];
+	};
+	rowOpen: { enabled: boolean; trigger: RowOpenTrigger };
+}
+
+export const DEFAULT_VIEW_KINDS = [
+	ViewKind.Grid,
+	ViewKind.List,
+	ViewKind.Board,
+	ViewKind.Gallery,
+	ViewKind.Chart,
+	ViewKind.Graph,
+	ViewKind.Custom,
+];
+
+const on = (f: Feature<any> | undefined, dflt = true): boolean => (f === undefined ? dflt : f !== false);
+const opts = <T extends object>(f: Feature<T> | undefined): Partial<T> => (typeof f === 'object' && f ? f : {});
+
+export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
+	const frozen = opts(f.frozen);
+	const selection = opts(f.rowSelection);
+	const clipboard = opts(f.clipboard);
+	const clipboardOn = on(f.clipboard);
+	const grouping = opts(f.grouping);
+	const create = opts(f.inlineCreate);
+	const search = opts(f.search);
+	const rowHeight = opts(f.rowHeight);
+	const views = opts(f.views);
+	const viewsOn = on(f.views);
+	const frozenMax = frozen.max ?? 3;
+	const mode = selection.mode ?? SelectionMode.Multiple;
+
+	return {
+		columnResize: on(f.columnResize),
+		columnReorder: on(f.columnReorder),
+		columnVisibility: on(f.columnVisibility),
+		frozen: {
+			enabled: on(f.frozen),
+			count: on(f.frozen) ? Math.min(frozen.count ?? 1, frozenMax) : 0,
+			max: on(f.frozen) ? frozenMax : 0,
+			userConfigurable: on(f.frozen) && (frozen.userConfigurable ?? true),
+		},
+		stickyHeader: on(f.stickyHeader),
+		rowSelection: {
+			enabled: on(f.rowSelection) && mode !== SelectionMode.None,
+			mode,
+			checkboxColumn: selection.checkboxColumn ?? true,
+		},
+		rowReorder: on(f.rowReorder),
+		cellNavigation: on(f.cellNavigation),
+		rangeSelection: on(f.rangeSelection) && on(f.cellNavigation),
+		clipboard: {
+			copy: clipboardOn && (clipboard.copy ?? true),
+			paste: clipboardOn && (clipboard.paste ?? true),
+			cut: clipboardOn && (clipboard.cut ?? true),
+			copyHeaders: clipboard.copyHeaders ?? false,
+		},
+		editing: on(f.editing),
+		grouping: {
+			enabled: on(f.grouping),
+			allowedKinds: grouping.allowedKinds ?? DEFAULT_GROUP_KINDS,
+			footers: grouping.footers ?? false,
+			showEmpty: grouping.showEmpty ?? true,
+		},
+		aggregates: on(f.aggregates),
+		inlineCreate: {
+			enabled: on(f.inlineCreate),
+			placement: create.placement ?? InsertPlacement.End,
+			shiftEnterCreatesBelow: create.shiftEnterCreatesBelow ?? true,
+		},
+		search: { enabled: on(f.search), debounceMs: search.debounceMs ?? 200, keys: search.keys },
+		filtering: { enabled: on(f.filtering), nested: opts(f.filtering).nested ?? true },
+		sorting: { enabled: on(f.sorting), multi: opts(f.sorting).multi ?? true },
+		wrap: on(f.wrap),
+		rowHeight: {
+			enabled: on(f.rowHeight),
+			options: rowHeight.options ?? [RowHeight.Short, RowHeight.Medium, RowHeight.Tall],
+			default: rowHeight.default ?? RowHeight.Short,
+		},
+		views: {
+			enabled: viewsOn,
+			create: viewsOn && (views.create ?? true),
+			rename: viewsOn && (views.rename ?? true),
+			duplicate: viewsOn && (views.duplicate ?? true),
+			remove: viewsOn && (views.remove ?? true),
+			reorder: viewsOn && (views.reorder ?? true),
+			kinds: viewsOn ? (views.kinds ?? DEFAULT_VIEW_KINDS) : [],
+		},
+		rowOpen: { enabled: on(f.rowOpen), trigger: opts(f.rowOpen).trigger ?? RowOpenTrigger.Button },
+	};
+}

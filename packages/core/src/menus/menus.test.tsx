@@ -1,0 +1,576 @@
+import type { MenuConfig } from '@react-fancy-menus/core';
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flattenRules } from '../engine/filter';
+import { byText, change, cleanup, click, makeStore, press, render, texts } from '../test/dom';
+import {
+	AggregateKind,
+	Align,
+	CardSize,
+	ChartKind,
+	DateBucket,
+	FilterCondition,
+	FilterOperator,
+	GridMenu,
+	PropertyKind,
+	SortDirection,
+	ViewKind,
+} from '../types/enums';
+import type { FilterGroup } from '../types/view';
+import { aggregateMenu, groupMenu, propertyEditMenu, propertyListMenu, rowContextMenu } from './actions';
+import { cellSelectMenu, filterMenu, filterValueMenu, sortMenu, viewSettingsMenu } from './editors';
+import { type ActionItem, defaultMenus, gridMenus } from './index';
+
+afterEach(cleanup);
+
+type Made = ReturnType<typeof makeStore>;
+
+/** Items of a list menu, as fancy-menus would ask for them. */
+function items(menu: MenuConfig<any, any, any>, made: Made, data: Record<string, unknown> = {}): ActionItem[] {
+	return (menu.body as any).source.getItems({ grid: made.store.ctx, ...data });
+}
+
+function run(list: ActionItem[], id: string, made: Made): void {
+	const item = list.find((i) => i.id === id);
+	if (!item?.run) throw new Error(`no runnable item "${id}" in [${list.map((i) => i.id).join(', ')}]`);
+	item.run(made.store.ctx, { close: vi.fn() } as any, null);
+}
+
+/** Mount a custom menu body the way fancy-menus renders it. */
+function body(menu: MenuConfig<any, any, any>, made: Made, data: Record<string, unknown> = {}) {
+	const close = vi.fn();
+	const el = render((menu.body as any).render({ data: { grid: made.store.ctx, ...data }, close }));
+	return { el, close };
+}
+
+const idsOf = (list: ActionItem[]) => list.filter((i) => !i.divider).map((i) => i.id);
+
+describe('gridMenus', () => {
+	it('registers one config per GridMenu id', () => {
+		expect(gridMenus().map((m) => m.id)).toEqual(Object.values(GridMenu));
+	});
+
+	it('drops disabled menus, patches with a function and pins the id of a replacement', () => {
+		const replacement = { ...defaultMenus[GridMenu.Sort], id: 'mine' };
+		const menus = gridMenus({
+			[GridMenu.Group]: false,
+			[GridMenu.Filter]: (dflt) => ({ ...dflt, group: 'patched' }),
+			[GridMenu.Sort]: replacement,
+		});
+		expect(menus.some((m) => m.id === GridMenu.Group)).toBe(false);
+		expect(menus.find((m) => m.id === GridMenu.Filter)!.group).toBe('patched');
+		expect(menus.some((m) => m.id === 'mine')).toBe(false);
+		expect(menus.find((m) => m.id === GridMenu.Sort)!.body).toBe(replacement.body);
+	});
+});
+
+describe('column menu', () => {
+	it('offers what the property supports', () => {
+		const made = makeStore();
+		expect(idsOf(items(propertyEditMenu, made, { key: 'points' }))).toEqual([
+			'asc',
+			'desc',
+			'filter',
+			'calculate',
+			'align-left',
+			'align-center',
+			'align-right',
+			'hide',
+		]);
+		// Freezing is offered up to `frozen.max` (3) columns; points is the fourth.
+		expect(idsOf(items(propertyEditMenu, made, { key: 'tags' }))).toContain('freeze');
+		// The primary column cannot be hidden, and is already the frozen edge.
+		const primary = idsOf(items(propertyEditMenu, made, { key: 'name' }));
+		expect(primary).not.toContain('hide');
+		expect(primary).toContain('unfreeze');
+		// Only groupable kinds get "Group by".
+		expect(idsOf(items(propertyEditMenu, made, { key: 'status' }))).toContain('group');
+		expect(idsOf(items(propertyEditMenu, made, { key: 'points' }))).not.toContain('group');
+	});
+
+	it('loses the entries of features that are off', () => {
+		const made = makeStore({
+			features: {
+				sorting: false,
+				filtering: false,
+				grouping: false,
+				aggregates: false,
+				frozen: false,
+				columnVisibility: false,
+			},
+		});
+		expect(idsOf(items(propertyEditMenu, made, { key: 'status' }))).toEqual([
+			'align-left',
+			'align-center',
+			'align-right',
+		]);
+	});
+
+	it('sorts, toggles the same direction off, and replaces when multi-sort is off', () => {
+		const made = makeStore();
+		run(items(propertyEditMenu, made, { key: 'points' }), 'desc', made);
+		expect(made.store.view.sorts).toMatchObject([{ key: 'points', direction: SortDirection.Desc }]);
+		expect(items(propertyEditMenu, made, { key: 'points' }).find((i) => i.id === 'desc')!.checked).toBe(true);
+		run(items(propertyEditMenu, made, { key: 'name' }), 'asc', made);
+		expect(made.store.view.sorts.map((s) => s.key)).toEqual(['points', 'name']);
+		run(items(propertyEditMenu, made, { key: 'points' }), 'desc', made);
+		expect(made.store.view.sorts.map((s) => s.key)).toEqual(['name']);
+
+		const single = makeStore({ features: { sorting: { multi: false } } });
+		run(items(propertyEditMenu, single, { key: 'points' }), 'asc', single);
+		run(items(propertyEditMenu, single, { key: 'name' }), 'asc', single);
+		expect(single.store.view.sorts.map((s) => s.key)).toEqual(['name']);
+	});
+
+	it('adds a filter rule and opens its editor', () => {
+		const made = makeStore();
+		run(items(propertyEditMenu, made, { key: 'points' }), 'filter', made);
+		const [rule] = flattenRules(made.store.view.filter);
+		expect(rule).toMatchObject({ key: 'points', condition: FilterCondition.Equal });
+		expect(made.openMenu.mock.calls[0]![0]).toBe(GridMenu.FilterValue);
+		expect(made.openMenu.mock.calls[0]![2].ruleId).toBe(rule!.id);
+	});
+
+	it('groups, aligns, freezes and hides', () => {
+		const made = makeStore();
+		const { store } = made;
+		run(items(propertyEditMenu, made, { key: 'status' }), 'group', made);
+		expect(store.view.groupBy?.key).toBe('status');
+		run(items(propertyEditMenu, made, { key: 'status' }), 'group', made);
+		expect(store.view.groupBy).toBeUndefined();
+
+		run(items(propertyEditMenu, made, { key: 'points' }), 'align-center', made);
+		expect(store.view.properties.find((p) => p.key === 'points')!.align).toBe(Align.Center);
+
+		run(items(propertyEditMenu, made, { key: 'status' }), 'freeze', made);
+		expect(store.view.frozenCount).toBe(2);
+		run(items(propertyEditMenu, made, { key: 'status' }), 'unfreeze', made);
+		expect(store.view.frozenCount).toBe(0);
+
+		run(items(propertyEditMenu, made, { key: 'tags' }), 'hide', made);
+		expect(store.layout.columns.map((c) => c.key)).not.toContain('tags');
+		// A hidden column has no menu.
+		expect(items(propertyEditMenu, made, { key: 'tags' })).toEqual([]);
+	});
+});
+
+describe('aggregate, group and row menus', () => {
+	it('lists the aggregates of the property and applies the pick', () => {
+		const made = makeStore();
+		const list = items(aggregateMenu, made, { key: 'points' });
+		expect(list[0]).toMatchObject({ id: AggregateKind.None, checked: true });
+		expect(idsOf(list)).toContain(AggregateKind.Sum);
+		expect(idsOf(items(aggregateMenu, made, { key: 'name' }))).not.toContain(AggregateKind.Sum);
+		run(list, AggregateKind.Sum, made);
+		expect(made.store.aggregateValue('points', AggregateKind.Sum)).toBe(30);
+		expect(made.closeMenus).toHaveBeenCalled();
+		expect(items(aggregateMenu, made, { key: 'points' }).find((i) => i.id === AggregateKind.Sum)!.checked).toBe(
+			true
+		);
+	});
+
+	it('offers groupable properties and "No grouping"', () => {
+		const made = makeStore();
+		const list = items(groupMenu, made);
+		expect(idsOf(list)).toEqual(['__none__', 'status', 'tags', 'due', 'done']);
+		expect(list[0]!.checked).toBe(true);
+		run(list, 'tags', made);
+		expect(made.store.view.groupBy?.key).toBe('tags');
+		run(items(groupMenu, made), '__none__', made);
+		expect(made.store.view.groupBy).toBeUndefined();
+	});
+
+	it('deletes the clicked row, or the whole selection when it is part of it', async () => {
+		const made = makeStore();
+		expect(idsOf(items(rowContextMenu, made, { recordId: 'a' }))).toEqual(['delete']);
+		run(items(rowContextMenu, made, { recordId: 'a' }), 'delete', made);
+		await act(async () => {});
+		expect(made.store.records.map((r) => r.id)).toEqual(['b', 'c', 'd', 'e', 'f']);
+
+		made.store.setSelection(['b', 'c']);
+		const list = items(rowContextMenu, made, { recordId: 'c' });
+		expect(list.find((i) => i.id === 'delete')!.name).toBe('Delete (2)');
+		run(list, 'delete', made);
+		await act(async () => {});
+		expect(made.store.records.map((r) => r.id)).toEqual(['d', 'e', 'f']);
+	});
+
+	it('offers Open when the host handles it, and says so when there is nothing to do', () => {
+		const onRecordOpen = vi.fn();
+		const made = makeStore({ lifecycle: { onRecordOpen } });
+		const list = items(rowContextMenu, made, { recordId: 'b' });
+		expect(idsOf(list)).toEqual(['open', 'delete']);
+		run(list, 'open', made);
+		expect(onRecordOpen.mock.calls[0]![0].id).toBe('b');
+
+		const readonly = makeStore({ features: { editing: false } });
+		expect(items(rowContextMenu, readonly, { recordId: 'b' })).toMatchObject([{ section: true }]);
+	});
+
+	it('lists every non-hidden property for the column list, primary flagged', () => {
+		const made = makeStore();
+		made.store.updateColumn('tags', { visible: false });
+		const list = items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<
+			Record<string, unknown>
+		>;
+		expect(list.map((i) => i.id)).toEqual(['name', 'status', 'tags', 'points', 'due', 'done']);
+		expect(list.find((i) => i.id === 'tags')!.visible).toBe(false);
+		expect(list.find((i) => i.id === 'name')!.primary).toBe(true);
+	});
+});
+
+describe('filter menu', () => {
+	it('adds, edits and removes rules', () => {
+		const made = makeStore();
+		const { el } = body(filterMenu, made);
+		expect(el.querySelector('.fg-menu-hint')!.textContent).toBe('No filters applied to this view.');
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		expect(flattenRules(made.store.view.filter)).toMatchObject([
+			{ key: 'name', condition: FilterCondition.Contains },
+		]);
+
+		const selects = () => [...el.querySelectorAll<HTMLSelectElement>('.fg-rule select')];
+		change(selects()[0], 'points');
+		expect(flattenRules(made.store.view.filter)[0]).toMatchObject({
+			key: 'points',
+			condition: FilterCondition.Equal,
+		});
+		change(selects()[1], FilterCondition.Greater);
+		change(el.querySelector('.fg-rule-value input'), '5');
+		expect(made.store.records.map((r) => r.id)).toEqual(['b', 'f']);
+
+		// A condition without a value drops the value field.
+		change(selects()[1], FilterCondition.Empty);
+		expect(el.querySelector('.fg-rule-value input')).toBeNull();
+		expect(made.store.records.map((r) => r.id)).toEqual(['c']);
+
+		click(el.querySelector('.fg-rule .fg-menu-remove'));
+		expect(made.store.view.filter.rules).toEqual([]);
+	});
+
+	it('switches between And and Or from the second rule', () => {
+		const made = makeStore();
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		expect(el.querySelector('.fg-rule-prefix select')).toBeNull();
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		expect(texts(el, '.fg-rule-prefix').map((t) => t.slice(0, 5))).toEqual(['Where', 'AndOr', 'And']);
+		change(el.querySelector('.fg-rule-prefix select'), FilterOperator.Or);
+		expect(made.store.view.filter.operator).toBe(FilterOperator.Or);
+		expect(texts(el, '.fg-rule-prefix')[2]).toBe('Or');
+	});
+
+	it('builds a nested group with its own operator and rules', () => {
+		const made = makeStore();
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		click(byText(el, '.fg-menu-action', 'Add group'));
+		const group = () => made.store.view.filter.rules[1] as FilterGroup;
+		expect(group()).toMatchObject({ operator: FilterOperator.Or, rules: [{ key: 'name' }] });
+
+		// "Add filter" inside the frame extends the group, not the root.
+		click(el.querySelector('.fg-rule-group .fg-menu-action'));
+		expect(group().rules).toHaveLength(2);
+		expect(made.store.view.filter.rules).toHaveLength(2);
+		// One level only: the frame offers no "Add group".
+		expect(byText(el.querySelector('.fg-rule-group')!, '.fg-menu-action', 'Add group')).toBeUndefined();
+
+		change(el.querySelector('.fg-rule-group .fg-rule-prefix select'), FilterOperator.And);
+		expect(group().operator).toBe(FilterOperator.And);
+		expect(made.store.view.filter.operator).toBe(FilterOperator.And);
+
+		// Removing an inner rule keeps the group; the group's own × removes it whole.
+		click(el.querySelector('.fg-rule-group .fg-rule .fg-menu-remove'));
+		expect(group().rules).toHaveLength(1);
+		click(el.querySelector('.fg-rule[data-group] > .fg-menu-remove'));
+		expect(made.store.view.filter.rules).toHaveLength(1);
+		expect(el.querySelector('.fg-rule-group')).toBeNull();
+	});
+
+	it('filters with a nested group: done AND (name has "item" OR points > 5)', () => {
+		const made = makeStore();
+		made.store.setFilter({
+			id: 'root',
+			operator: FilterOperator.And,
+			rules: [
+				{ id: 'r1', key: 'done', condition: FilterCondition.Equal, value: true },
+				{
+					id: 'g',
+					operator: FilterOperator.Or,
+					rules: [
+						{ id: 'r2', key: 'name', condition: FilterCondition.Contains, value: 'docs' },
+						{ id: 'r3', key: 'points', condition: FilterCondition.Greater, value: 5 },
+					],
+				},
+			],
+		});
+		expect(made.store.records.map((r) => r.id)).toEqual(['c', 'f']);
+		const { el } = body(filterMenu, made);
+		expect(el.querySelectorAll('.fg-rule-group .fg-rule')).toHaveLength(2);
+		click(byText(el, '.fg-menu-action', 'Clear all'));
+		expect(made.store.records).toHaveLength(6);
+	});
+
+	it('keeps stored groups editable but offers no new ones when nesting is off', () => {
+		const made = makeStore({ features: { filtering: { nested: false } } });
+		const { el } = body(filterMenu, made);
+		expect(byText(el, '.fg-menu-action', 'Add group')).toBeUndefined();
+		act(() =>
+			made.store.setFilter({
+				id: 'root',
+				operator: FilterOperator.And,
+				rules: [{ id: 'g', operator: FilterOperator.Or, rules: [] }],
+			})
+		);
+		expect(el.querySelector('.fg-rule-group .fg-menu-hint')!.textContent).toBe('This group has no filters yet.');
+		click(el.querySelector('.fg-rule-group .fg-menu-action'));
+		expect(flattenRules(made.store.view.filter)).toHaveLength(1);
+	});
+
+	it('edits one rule from its chip and closes when the rule is gone', () => {
+		const made = makeStore();
+		made.store.setFilter({
+			id: 'root',
+			operator: FilterOperator.And,
+			rules: [{ id: 'r1', key: 'status', condition: FilterCondition.AnyOf, value: [] }],
+		});
+		const { el, close } = body(filterValueMenu, made, { ruleId: 'r1' });
+		click(byText(el, '.fg-menu-tag', 'Done'));
+		expect(made.store.records.map((r) => r.id)).toEqual(['c', 'f']);
+		expect(byText(el, '.fg-menu-tag', 'Done')!.getAttribute('aria-pressed')).toBe('true');
+		click(el.querySelector('.fg-menu-remove'));
+		expect(made.store.view.filter.rules).toEqual([]);
+		expect(close).toHaveBeenCalled();
+	});
+});
+
+describe('sort menu', () => {
+	it('adds sorts on unused properties, flips direction and clears', () => {
+		const made = makeStore();
+		const { el } = body(sortMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add sort'));
+		click(byText(el, '.fg-menu-action', 'Add sort'));
+		expect(made.store.view.sorts.map((s) => s.key)).toEqual(['name', 'status']);
+		// A property already sorted on is not offered to the other rule.
+		const second = el.querySelectorAll<HTMLSelectElement>('.fg-rule select')[1]!;
+		expect([...second.options].map((o) => o.value)).not.toContain('name');
+
+		change(el.querySelector('.fg-rule select'), 'points');
+		click(byText(el, '.fg-segmented button', 'Z → A'));
+		expect(made.store.view.sorts[0]).toMatchObject({ key: 'points', direction: SortDirection.Desc });
+		expect(made.store.records[0]!.id).toBe('f');
+
+		click(el.querySelector('.fg-rule .fg-menu-remove'));
+		expect(made.store.view.sorts.map((s) => s.key)).toEqual(['status']);
+		click(byText(el, '.fg-menu-action', 'Clear all'));
+		expect(made.store.view.sorts).toEqual([]);
+	});
+
+	it('allows a single sort when multi-sort is off', () => {
+		const made = makeStore({ features: { sorting: { multi: false } } });
+		const { el } = body(sortMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add sort'));
+		expect(byText(el, '.fg-menu-action', 'Add sort')).toBeUndefined();
+	});
+});
+
+describe('view settings menu', () => {
+	const open = (made: Made) => body(viewSettingsMenu, made, { viewId: made.store.view.id });
+
+	it('renames on Enter and ignores an empty name', () => {
+		const made = makeStore();
+		const { el, close } = open(made);
+		const input = el.querySelector<HTMLInputElement>('.fg-menu-field input')!;
+		change(input, 'Sprint');
+		press(input, 'Enter');
+		expect(made.store.view.name).toBe('Sprint');
+		expect(close).toHaveBeenCalled();
+		change(input, '   ');
+		act(() => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+		expect(made.store.view.name).toBe('Sprint');
+	});
+
+	it('switches layout; a board picks a property to group by', () => {
+		const made = makeStore();
+		const { el } = open(made);
+		expect(texts(el, '.fg-segmented[data-fill] button')).toEqual([
+			'Grid',
+			'List',
+			'Board',
+			'Gallery',
+			'Chart',
+			'Graph',
+		]);
+		expect(byText(el, '.fg-menu-row span', 'Row height')).toBeDefined();
+
+		click(byText(el, '.fg-segmented button', 'Board'));
+		expect(made.store.view.kind).toBe(ViewKind.Board);
+		expect(made.store.view.groupBy?.key).toBe('status');
+		// Table-only settings make way for the card ones.
+		expect(byText(el, '.fg-menu-row span', 'Row height')).toBeUndefined();
+		expect(byText(el, '.fg-menu-row span', 'Card size')).toBeDefined();
+		click(byText(el, '.fg-segmented button', 'Large'));
+		expect(made.store.view.card?.size).toBe(CardSize.Large);
+
+		click(byText(el, '.fg-segmented button', 'List'));
+		expect(made.store.view.kind).toBe(ViewKind.List);
+		expect(byText(el, '.fg-menu-row span', 'Card size')).toBeUndefined();
+	});
+
+	it('offers a cover only in the gallery, from file and link properties', () => {
+		const made = makeStore({
+			properties: [
+				...makeStore().config.properties,
+				{ key: 'shots', kind: PropertyKind.File, name: 'Shots' },
+				{ key: 'site', kind: PropertyKind.Url, name: 'Site' },
+			],
+		});
+		const { el } = open(made);
+		click(byText(el, '.fg-segmented button', 'Gallery'));
+		const select = el.querySelector<HTMLSelectElement>('.fg-menu-row select')!;
+		expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'Shots', 'Site']);
+		change(select, 'shots');
+		expect(made.store.view.card).toEqual({ size: CardSize.Medium, coverKey: 'shots' });
+		change(select, '');
+		expect(made.store.view.card?.coverKey).toBeUndefined();
+	});
+
+	it('limits layouts to `views.kinds`, hides the picker for one, and drops Board without grouping', () => {
+		const two = makeStore({ features: { views: { kinds: [ViewKind.Grid, ViewKind.Gallery] } } });
+		expect(texts(open(two).el, '.fg-segmented[data-fill] button')).toEqual(['Grid', 'Gallery']);
+		two.store.setViewKind(ViewKind.List);
+		expect(two.store.view.kind).toBe(ViewKind.Grid);
+
+		const one = makeStore({ features: { views: { kinds: [ViewKind.Grid] } } });
+		expect(open(one).el.querySelector('.fg-segmented[data-fill]')).toBeNull();
+
+		const flat = makeStore({ features: { grouping: false } });
+		expect(texts(open(flat).el, '.fg-segmented[data-fill] button')).toEqual([
+			'Grid',
+			'List',
+			'Gallery',
+			'Chart',
+			'Graph',
+		]);
+	});
+
+	it('lists the custom layout under its label when a renderer is configured', () => {
+		const made = makeStore({ views: { custom: { label: 'Timeline', render: () => null } } });
+		expect(texts(open(made).el, '.fg-segmented[data-fill] button')).toEqual([
+			'Grid',
+			'List',
+			'Board',
+			'Gallery',
+			'Chart',
+			'Graph',
+			'Timeline',
+		]);
+	});
+
+	it('duplicates and deletes, never the last view', () => {
+		const made = makeStore();
+		const first = open(made);
+		expect(byText(first.el, '.fg-menu-action', 'Delete')).toBeUndefined();
+		click(byText(first.el, '.fg-menu-action', 'Duplicate'));
+		expect(made.store.getState().views.map((v) => v.name)).toEqual(['All', 'All 2']);
+		expect(first.close).toHaveBeenCalled();
+
+		const second = open(made);
+		click(byText(second.el, '.fg-menu-action', 'Delete'));
+		expect(made.store.getState().views.map((v) => v.name)).toEqual(['All']);
+	});
+});
+
+describe('select cell menu', () => {
+	it('sets a single option and closes; picking it again clears', () => {
+		const made = makeStore();
+		const first = body(cellSelectMenu, made, { recordId: 'b', key: 'status' });
+		expect(texts(first.el, '.fg-menu-option')).toEqual(['To do', 'Doing', 'Done']);
+		expect(first.el.querySelector('[aria-selected="true"]')!.textContent).toBe('To do');
+		click(byText(first.el, '.fg-menu-option', 'Done'));
+		expect(made.store.getRecord('b')!.status).toBe('done');
+		expect(first.close).toHaveBeenCalled();
+
+		const second = body(cellSelectMenu, made, { recordId: 'b', key: 'status' });
+		click(byText(second.el, '.fg-menu-option', 'Done'));
+		expect(made.store.getRecord('b')!.status).toBeNull();
+	});
+
+	it('toggles several options and stays open for a multi-select', () => {
+		const made = makeStore();
+		const { el, close } = body(cellSelectMenu, made, { recordId: 'c', key: 'tags' });
+		click(byText(el, '.fg-menu-option', 'UI'));
+		click(byText(el, '.fg-menu-option', 'API'));
+		expect(made.store.getRecord('c')!.tags).toEqual(['ui', 'api']);
+		click(byText(el, '.fg-menu-option', 'UI'));
+		expect(made.store.getRecord('c')!.tags).toEqual(['api']);
+		expect(close).not.toHaveBeenCalled();
+	});
+
+	it('filters by the typed text and picks with the keyboard', () => {
+		const made = makeStore();
+		const { el } = body(cellSelectMenu, made, { recordId: 'c', key: 'status', filter: 'do' });
+		expect(texts(el, '.fg-menu-option')).toEqual(['To do', 'Doing', 'Done']);
+		change(el.querySelector('.fg-menu-search input'), 'doi');
+		expect(texts(el, '.fg-menu-option')).toEqual(['Doing']);
+		press(el.querySelector('.fg-menu-search input'), 'Enter');
+		expect(made.store.getRecord('c')!.status).toBe('doing');
+		change(el.querySelector('.fg-menu-search input'), 'zzz');
+		expect(el.querySelector('.fg-menu-empty')!.textContent).toBe('Nothing found');
+	});
+});
+
+describe('chart and graph settings', () => {
+	const openFor = (kind: ViewKind, overrides = {}) => {
+		const made = makeStore({ views: { initial: [{ id: 'v', name: 'V', kind }] }, ...overrides });
+		const { el } = body(viewSettingsMenu, made, { viewId: 'v' });
+		return { ...made, el };
+	};
+	const select = (el: HTMLElement, label: string) =>
+		el.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
+
+	it('edits a chart: type, categories, values with their aggregate, split and switches', () => {
+		const { el, store } = openFor(ViewKind.Chart);
+		expect(store.view.chart).toMatchObject({ kind: ChartKind.Bar, xKey: 'status', aggregate: AggregateKind.Sum });
+		expect(select(el, 'Calculate')).toBeNull();
+		change(select(el, 'Values'), 'points');
+		expect(select(el, 'Calculate')).not.toBeNull();
+		change(select(el, 'Calculate'), AggregateKind.Average);
+		change(select(el, 'Split by'), 'tags');
+		expect(store.view.chart).toMatchObject({ yKey: 'points', aggregate: AggregateKind.Average, seriesKey: 'tags' });
+
+		// The split property cannot also be the category.
+		change(select(el, 'Categories'), 'tags');
+		expect(store.view.chart).toMatchObject({ xKey: 'tags', seriesKey: undefined });
+		change(select(el, 'Categories'), 'due');
+		change(select(el, 'Group dates by'), DateBucket.Year);
+		expect(store.view.chart!.dateBucket).toBe(DateBucket.Year);
+
+		change(select(el, 'Chart type'), ChartKind.Donut);
+		expect(select(el, 'Split by')).toBeNull();
+		click(el.querySelector('[role="switch"][aria-label="Legend"]'));
+		expect(store.view.chart).toMatchObject({ kind: ChartKind.Donut, showLegend: false });
+		// No custom renderer, so no custom type.
+		expect(texts(el, 'select[aria-label="Chart type"] option')).not.toContain('Custom');
+	});
+
+	it('offers the custom chart type under its label when a renderer is configured', () => {
+		const { el } = openFor(ViewKind.Chart, {
+			views: { initial: [{ id: 'v', kind: ViewKind.Chart }], chart: { label: 'Funnel', render: () => null } },
+		});
+		expect(texts(el, 'select[aria-label="Chart type"] option')).toContain('Funnel');
+	});
+
+	it('edits a graph: link properties, colour and labels', () => {
+		const { el, store } = openFor(ViewKind.Graph);
+		expect(store.view.graph).toEqual({ linkKeys: ['status', 'tags'], colorKey: undefined, showLabels: true });
+		click(el.querySelector('[role="switch"][aria-label="Status"]'));
+		expect(store.view.graph!.linkKeys).toEqual(['tags']);
+		click(el.querySelector('[role="switch"][aria-label="Status"]'));
+		expect(store.view.graph!.linkKeys).toEqual(['status', 'tags']);
+		change(select(el, 'Colour by'), 'status');
+		click(el.querySelector('[role="switch"][aria-label="Labels"]'));
+		expect(store.view.graph).toMatchObject({ colorKey: 'status', showLabels: false });
+	});
+});

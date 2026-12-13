@@ -1,0 +1,147 @@
+/**
+ * Example 1 — an in-memory task database using every built-in property kind.
+ * Views are persisted to localStorage.
+ */
+
+import {
+	AggregateKind,
+	ChartKind,
+	DateBucket,
+	PropertyKind,
+	SourceKind,
+	ViewKind,
+	defineGrid,
+} from '@react-fancy-grid/core';
+import { type Task, makeTasks, people, statusOptions, tagOptions } from './data';
+
+const tags = [...tagOptions];
+const records = makeTasks(400);
+const byId = new Map(records.map((t) => [t.id, t]));
+
+export const tasksGrid = defineGrid<Task>({
+	id: 'tasks',
+	description: 'In-memory task database with every property kind.',
+	properties: [
+		{ key: 'name', kind: PropertyKind.Text, name: 'Name', primary: true },
+		{ key: 'status', kind: PropertyKind.Select, name: 'Status', options: statusOptions },
+		{
+			key: 'tags',
+			kind: PropertyKind.MultiSelect,
+			name: 'Tags',
+			options: () => tags,
+			onOptionCreate: (name) => {
+				const option = { id: name.toLowerCase().replace(/\s+/g, '-'), name, color: 'blue' };
+				tags.push(option);
+				return option;
+			},
+		},
+		{
+			key: 'owner',
+			kind: PropertyKind.Reference,
+			name: 'Owner',
+			maxCount: 1,
+			search: (query) => people.filter((p) => p.name.toLowerCase().includes(query.toLowerCase())),
+			resolve: (ids) => people.filter((p) => ids.includes(p.id)),
+		},
+		{
+			key: 'blockedBy',
+			kind: PropertyKind.Reference,
+			name: 'Blocked by',
+			defaultHidden: true,
+			search: (query) =>
+				records
+					.filter((t) => t.name.toLowerCase().includes(query.toLowerCase()))
+					.slice(0, 20)
+					.map((t) => ({ id: t.id, name: t.name, description: t.id })),
+			resolve: (ids) => ids.flatMap((id) => (byId.has(id) ? { id, name: byId.get(id)!.name } : [])),
+		},
+		{ key: 'points', kind: PropertyKind.Number, name: 'Points' },
+		{ key: 'due', kind: PropertyKind.Date, name: 'Due' },
+		{ key: 'done', kind: PropertyKind.Checkbox, name: 'Done' },
+		{ key: 'url', kind: PropertyKind.Url, name: 'Link' },
+		{ key: 'notes', kind: PropertyKind.LongText, name: 'Notes' },
+		{
+			key: 'files',
+			kind: PropertyKind.File,
+			name: 'Files',
+			upload: async (files) => files.map((f) => ({ id: `${f.name}-${f.size}`, name: f.name })),
+		},
+	],
+	source: { kind: SourceKind.Memory, records, getId: (t) => t.id },
+	views: {
+		initial: [
+			{
+				id: 'all',
+				name: 'All tasks',
+				kind: ViewKind.Grid,
+				properties: [
+					{ key: 'name' },
+					{ key: 'status' },
+					{ key: 'tags' },
+					{ key: 'owner' },
+					{ key: 'points', aggregate: AggregateKind.Sum },
+					{ key: 'due' },
+					{ key: 'done', aggregate: AggregateKind.PercentNotEmpty },
+					{ key: 'url' },
+					{ key: 'notes' },
+					{ key: 'files' },
+				],
+			},
+			{
+				id: 'by-status',
+				name: 'By status',
+				properties: [
+					{ key: 'name' },
+					{ key: 'tags' },
+					{ key: 'owner' },
+					{ key: 'points', aggregate: AggregateKind.Sum },
+					{ key: 'due' },
+				],
+				groupBy: { key: 'status', collapsed: ['done'], hidden: [], order: [] },
+			},
+			{
+				id: 'board',
+				name: 'Board',
+				kind: ViewKind.Board,
+				properties: [{ key: 'name' }, { key: 'tags' }, { key: 'owner' }, { key: 'points' }, { key: 'due' }],
+				groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
+			},
+			{
+				id: 'gallery',
+				name: 'Gallery',
+				kind: ViewKind.Gallery,
+				properties: [{ key: 'name' }, { key: 'status' }, { key: 'tags' }, { key: 'owner' }, { key: 'done' }],
+				card: { coverKey: 'files' },
+			},
+			{
+				id: 'list',
+				name: 'List',
+				kind: ViewKind.List,
+				properties: [{ key: 'name' }, { key: 'status' }, { key: 'owner' }, { key: 'due' }, { key: 'done' }],
+			},
+			{
+				id: 'chart',
+				name: 'Chart',
+				kind: ViewKind.Chart,
+				chart: { kind: ChartKind.Bar, xKey: 'status', yKey: 'points', seriesKey: 'owner' },
+			},
+			{
+				id: 'burn',
+				name: 'Due dates',
+				kind: ViewKind.Chart,
+				chart: { kind: ChartKind.Area, xKey: 'due', dateBucket: DateBucket.Week },
+			},
+			{
+				id: 'graph',
+				name: 'Graph',
+				kind: ViewKind.Graph,
+				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
+			},
+		],
+		storage: { key: 'playground.tasks.views.v3' },
+	},
+	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
+	lifecycle: {
+		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),
+	},
+});

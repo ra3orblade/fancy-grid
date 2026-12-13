@@ -1,0 +1,82 @@
+/**
+ * Column geometry: widths, offsets, frozen split.
+ */
+
+import { PropertyKind } from '../types/enums';
+import type { PropertySpec } from '../types/property';
+import type { ViewProperty } from '../types/view';
+
+export const WIDTH_MIN = 56;
+export const WIDTH_MAX = 1000;
+export const WIDTH_DEFAULT = 180;
+export const WIDTH_PRIMARY = 280;
+
+export function defaultWidth(property: PropertySpec): number {
+	if (property.width?.default) return property.width.default;
+	if (property.primary) return WIDTH_PRIMARY;
+	switch (property.kind) {
+		case PropertyKind.Checkbox:
+			return 96;
+		case PropertyKind.Number:
+			return 120;
+		case PropertyKind.Date:
+			return 150;
+		case PropertyKind.LongText:
+			return 260;
+		default:
+			return WIDTH_DEFAULT;
+	}
+}
+
+export function clampWidth(width: number, property?: PropertySpec): number {
+	const min = property?.width?.min ?? WIDTH_MIN;
+	const max = property?.width?.max ?? WIDTH_MAX;
+	return Math.round(Math.max(min, Math.min(max, width)));
+}
+
+export interface ColumnLayout<TRecord = any> {
+	key: string;
+	property: PropertySpec<TRecord>;
+	view: ViewProperty;
+	index: number;
+	width: number;
+	/** Left edge relative to the first data column. */
+	left: number;
+	frozen: boolean;
+}
+
+export interface ColumnsLayout<TRecord = any> {
+	columns: ColumnLayout<TRecord>[];
+	frozenCount: number;
+	frozenWidth: number;
+	totalWidth: number;
+}
+
+export function layoutColumns<TRecord>(
+	viewProperties: ViewProperty[],
+	properties: Map<string, PropertySpec<TRecord>>,
+	frozenCount: number
+): ColumnsLayout<TRecord> {
+	const columns: ColumnLayout<TRecord>[] = [];
+	let left = 0;
+	for (const view of viewProperties) {
+		const property = properties.get(view.key);
+		if (!property || property.hidden || !view.visible) continue;
+		const width = clampWidth(view.width, property);
+		const index = columns.length;
+		columns.push({ key: view.key, property, view, index, width, left, frozen: index < frozenCount });
+		left += width;
+	}
+	const frozen = Math.min(frozenCount, columns.length);
+	const last = columns[frozen - 1];
+	return { columns, frozenCount: frozen, frozenWidth: last ? last.left + last.width : 0, totalWidth: left };
+}
+
+/** Move an item inside an array; returns a new array. */
+export function arrayMove<T>(list: T[], from: number, to: number): T[] {
+	if (from === to || from < 0 || from >= list.length) return list;
+	const next = [...list];
+	const [item] = next.splice(from, 1);
+	next.splice(Math.max(0, Math.min(next.length, to)), 0, item!);
+	return next;
+}

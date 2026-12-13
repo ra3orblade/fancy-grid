@@ -1,0 +1,112 @@
+{
+	"name": "@react-fancy-grid/core",
+	"version": "0.1.0",
+	"description": "Declarative data view for React: an Airtable/Notion-style grid, list, board, gallery, chart and graph from one typed config.",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ra3orblade/fancy-grid.git",
+		"directory": "packages/core"
+	},
+	"homepage": "https://github.com/ra3orblade/fancy-grid#readme",
+	"bugs": {
+		"url": "https://github.com/ra3orblade/fancy-grid/issues"
+	},
+	"keywords": [
+		"react",
+		"grid",
+		"data-grid",
+		"table",
+		"dataview",
+		"database",
+		"kanban",
+		"board",
+		"gallery",
+		"chart",
+		"graph",
+		"airtable",
+		"notion",
+		"declarative",
+		"virtualized",
+		"typescript"
+	],
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./types": {
+			"types": "./dist/types/index.d.ts",
+			"import": "./dist/types/index.js"
+		},
+		"./engine": {
+			"types": "./dist/engine/index.d.ts",
+			"import": "./dist/engine/index.js"
+		},
+		"./runtime": {
+			"types": "./dist/runtime/index.d.ts",
+			"import": "./dist/runtime/index.js"
+		},
+		"./menus": {
+			"types": "./dist/menus/index.d.ts",
+			"import": "./dist/menus/index.js"
+		},
+		"./graph.worker": "./dist/graph.worker.js",
+		"./runtime.css": "./dist/runtime/runtime.css"
+	},
+	"files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
+	"publishConfig": {
+		"access": "public"
+	},
+	"sideEffects": ["**/*.css", "**/graph.worker.js"],
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"build": "tsup",
+		"prepublishOnly": "bun run build",
+		"test": "vitest run",
+		"test:watch": "vitest"
+	},
+	"peerDependencies": {
+		"@react-fancy-menus/core": "^0.2.1",
+		"react": "^18 || ^19",
+		"react-dom": "^18 || ^19"
+	},
+	"dependencies": {
+		"@dnd-kit/core": "^6.3.1",
+		"@dnd-kit/modifiers": "^9.0.0",
+		"@dnd-kit/sortable": "^10.0.0",
+		"@dnd-kit/utilities": "^3.2.2",
+		"@phosphor-icons/react": "^2",
+		"@tanstack/react-virtual": "^3.10.8",
+		"clsx": "^2.1.1",
+		"d3-array": "^3.2.5",
+		"d3-drag": "^3.0.1",
+		"d3-force": "^3.0.1",
+		"d3-scale": "^4.0.3",
+		"d3-selection": "^3.0.1",
+		"d3-shape": "^3.2.1",
+		"d3-zoom": "^3.0.1",
+		"pixi.js": "^8.23.0"
+	},
+	"devDependencies": {
+		"@react-fancy-menus/core": "^0.2.1",
+		"@types/d3-array": "^3.2.2",
+		"@types/d3-drag": "^3.0.7",
+		"@types/d3-force": "^3.0.10",
+		"@types/d3-scale": "^4.0.9",
+		"@types/d3-selection": "^3.0.14",
+		"@types/d3-shape": "^3.2.0",
+		"@types/d3-zoom": "^3.0.9",
+		"@types/react": "^18.3.12",
+		"@types/react-dom": "^18.3.1",
+		"happy-dom": "^21.0.4",
+		"react": "^18.3.1",
+		"react-dom": "^18.3.1",
+		"tsup": "^8.5.1",
+		"typescript": "^5.6.0",
+		"vitest": "^4.1.0"
+	}
+}

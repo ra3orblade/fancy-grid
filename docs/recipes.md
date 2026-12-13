@@ -1,0 +1,163 @@
+# Recipes
+
+Each of these runs in the playground (`examples/playground/src/examples`).
+
+## Custom cell
+
+`PropertyKind.Custom` takes a `cell.render`. Add `format` so search, copy and sorting have text to work with.
+
+```tsx
+{
+	key: 'progress',
+	kind: PropertyKind.Custom,
+	name: 'Progress',
+	compare: (a: number, b: number) => a - b,
+	aggregates: [AggregateKind.Average, AggregateKind.Min, AggregateKind.Max],
+	cell: {
+		render: (value: number) => <ProgressBar value={value} />,
+		format: (value: number) => String(value),
+	},
+}
+```
+
+Any built-in kind accepts the same `cell` override, so you can restyle a `Select` or `Date` cell and keep its editor, filter conditions and grouping.
+
+## Custom editor
+
+```tsx
+cell: {
+	render: (value: number) => <ProgressBar value={value} />,
+	editor: EditorKind.Custom,
+	renderEditor: ({ value, commit, cancel }) => (
+		<input
+			type="range"
+			defaultValue={value}
+			autoFocus
+			onKeyDown={(e) => {
+				e.stopPropagation();
+				if (e.key === 'Enter') commit(Number(e.currentTarget.value));
+				if (e.key === 'Escape') cancel();
+			}}
+			onBlur={(e) => commit(Number(e.currentTarget.value))}
+		/>
+	),
+}
+```
+
+`EditorKind.Inline` with `cell.parse` gives a plain text editor for a custom value; `EditorKind.None` makes the cell display-only.
+
+## Dates
+
+A date cell opens a calendar. Arrow keys move by day and week, PageUp / PageDown by month, Enter picks, Backspace clears.
+
+```ts
+{ key: 'due', kind: PropertyKind.Date, name: 'Due', includeTime: true, weekStart: 0, locale: 'en-US' }
+```
+
+`includeTime` adds a time field, `weekStart` sets the first weekday (0 = Sunday, default Monday), and `locale` drives month and weekday names. To use the browser's own date input instead, disable the picker: `menus: { [GridMenu.CellDate]: false }`.
+
+## Read-only cells
+
+```ts
+{ key: 'points', kind: PropertyKind.Number, name: 'Points', readonly: (task) => task.done }
+```
+
+`readonly: true` locks the column; `features.editing: false` locks the grid; `source.readonly` (memory) does the same and also removes add and delete.
+
+## Rebuild the toolbar
+
+```tsx
+chrome: {
+	toolbar: {
+		left: [{ kind: ToolbarItemKind.Custom, render: (ctx) => <strong>{ctx.total} tasks</strong> }],
+		right: [
+			{ kind: ToolbarItemKind.Search },
+			{ kind: ToolbarItemKind.Filter, label: 'Filter' },
+			{
+				kind: ToolbarItemKind.Custom,
+				render: (ctx) => (
+					<button type="button" className="fg-button" onClick={() => ctx.updateView({ wrap: !ctx.view.wrap })}>
+						Wrap
+					</button>
+				),
+			},
+		],
+	},
+}
+```
+
+`toolbar: false` removes it. Built-in items: `ViewTabs`, `Search`, `Filter`, `Sort`, `Group`, `Properties`, `ViewSettings`, `New`, `Spacer`. An item whose feature is off renders nothing.
+
+## Bulk actions
+
+```tsx
+chrome: {
+	selectionBar: {
+		actions: [
+			{ id: 'done', label: 'Mark done', onClick: (ids, ctx) => ctx.updateRecords(ids.map((id) => ({ id, changes: { done: true } }))) },
+		],
+	},
+}
+```
+
+## Change or replace a menu
+
+Menus are fancy-menus configs keyed by `GridMenu`.
+
+```ts
+menus: {
+	[GridMenu.PropertyEdit]: (dflt) => ({ ...dflt, position: { ...dflt.position, width: 280 } }), // patch
+	[GridMenu.RowContext]: false,                                                                  // disable
+	[GridMenu.CellSelect]: myStatusPicker,                                                         // replace
+}
+```
+
+A replacement receives `{ grid, rev, ... }` as menu data, where `grid` is the `GridCtx`. `actionMenu(id, getItems)` and `customMenu(id, render)` build one in a few lines; inside a custom body, call `useMenuGrid(data)` so it re-renders when the grid changes.
+
+## Open your own menu from a cell
+
+```tsx
+cell: {
+	render: (value, record, ctx) => (
+		<button type="button" onClick={(e) => ctx.openMenu(GridMenu.RowContext, e.currentTarget, { recordId: ctx.getId(record) })}>
+			⋯
+		</button>
+	),
+}
+```
+
+## Controlled views
+
+```tsx
+const [views, setViews] = useState<ViewState[]>(loadViews);
+const [activeId, setActiveId] = useState('all');
+
+const config = useMemo(
+	() => ({
+		...tasks,
+		views: {
+			value: views,
+			activeId,
+			onChange: (next: ViewState[], id: string) => {
+				setViews(next);
+				setActiveId(id);
+			},
+		},
+	}),
+	[views, activeId]
+);
+```
+
+`ViewState` is JSON, so it can go straight to your API or a URL.
+
+## Translate
+
+```ts
+locale: { search: 'Suchen', clearAll: 'Alle löschen', selected: '{count} ausgewählt' }
+```
+
+`defaultLocale` lists every key.
+
+## Server-side everything
+
+See `remote.config.tsx`: 100,000 rows behind a fake server that pages, filters, sorts, groups and aggregates with the functions from `@react-fancy-grid/core/engine`.

@@ -1,0 +1,40 @@
+/**
+ * GridConfig — one typed object literal per grid. Declared in code and may
+ * hold functions; user-editable state lives in `ViewState` instead.
+ */
+
+import type { MenuConfig, StorageAdapter } from '@react-fancy-menus/core/types';
+import type { ChromeConfig } from './chrome';
+import type { GridMenu } from './enums';
+import type { FeaturesConfig } from './features';
+import type { KeyboardConfig, LifecycleConfig } from './lifecycle';
+import type { LocaleStrings } from './locale';
+import type { PropertySpec } from './property';
+import type { DataSource } from './source';
+import type { ViewsConfig } from './view';
+
+/** `false` disables a menu; a config replaces it; a function patches the default. */
+export type MenuOverride = false | MenuConfig | ((dflt: MenuConfig) => MenuConfig);
+
+export interface GridConfig<TRecord = any> {
+	id: string;
+	description?: string;
+	properties: PropertySpec<TRecord>[];
+	source: DataSource<TRecord>;
+	views?: ViewsConfig<TRecord>;
+	features?: FeaturesConfig;
+	chrome?: ChromeConfig<TRecord>;
+	menus?: Partial<Record<GridMenu, MenuOverride>>;
+	keyboard?: KeyboardConfig<TRecord>;
+	lifecycle?: LifecycleConfig<TRecord>;
+	locale?: Partial<LocaleStrings>;
+	/** Storage for persisted views. Default: localStorage. */
+	storage?: StorageAdapter;
+	/** Scoped `--fg-*` token overrides. */
+	theme?: Record<`--${string}`, string>;
+}
+
+/** Identity helper that pins `TRecord` for inference inside the literal. */
+export function defineGrid<TRecord = any>(config: GridConfig<TRecord>): GridConfig<TRecord> {
+	return config;
+}

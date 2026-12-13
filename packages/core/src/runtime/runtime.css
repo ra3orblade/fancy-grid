@@ -1,0 +1,2214 @@
+/**
+ * fancy-grid runtime stylesheet.
+ *
+ * The public design surface is the `--fg-*` custom properties below. Each
+ * defaults to the matching fancy-menus token (`--fm-*`) where one exists, so
+ * theming fancy-menus themes the grid too. Override on `:root`, on `.fg-root`,
+ * or per grid through `GridConfig.theme`.
+ *
+ *   import '@react-fancy-grid/core/runtime.css';
+ */
+
+:root {
+	/* Surface */
+	--fg-bg: var(--fm-surface-bg, hsl(0 0% 100%));
+	--fg-fg: var(--fm-surface-fg, hsl(222 47% 11%));
+	--fg-muted-fg: var(--fm-muted-fg, hsl(215 16% 47%));
+	--fg-border: var(--fm-surface-border, hsl(214 32% 91%));
+	--fg-radius: 6px;
+
+	/* Rows and cells */
+	--fg-head-bg: hsl(210 40% 98%);
+	--fg-head-fg: var(--fg-muted-fg);
+	--fg-row-hover-bg: hsl(210 40% 98%);
+	--fg-row-selected-bg: hsl(214 95% 96%);
+	--fg-group-bg: var(--fg-bg);
+	--fg-cell-padding-x: 10px;
+	--fg-cell-padding-y: 8px;
+
+	/* Cards (list, board, gallery) */
+	--fg-card-bg: var(--fg-bg);
+	--fg-card-border: var(--fg-border);
+	--fg-card-radius: 8px;
+	--fg-card-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+	--fg-board-column-bg: var(--fg-head-bg);
+	--fg-cover-bg: var(--fg-head-bg);
+
+	/* Data colours (charts, graph): eight fixed slots, assigned in order, never by rank. */
+	--fg-data-1: #257de0;
+	--fg-data-2: #f47230;
+	--fg-data-3: #00b894;
+	--fg-data-4: #f2a600;
+	--fg-data-5: #ee7fac;
+	--fg-data-6: #008a17;
+	--fg-data-7: #6a4ce2;
+	--fg-data-8: #ec4647;
+	--fg-data-other: hsl(215 14% 70%);
+	--fg-chart-grid: hsl(214 25% 92%);
+	--fg-graph-edge: hsl(214 20% 80%);
+
+	/* Focus, range, accent */
+	--fg-accent: hsl(217 91% 55%);
+	--fg-accent-fg: hsl(0 0% 100%);
+	--fg-range-bg: hsl(217 91% 55% / 0.09);
+	--fg-frozen-shadow: 4px 0 6px -4px rgb(15 23 42 / 0.18);
+	--fg-danger: var(--fm-destructive, hsl(0 72% 51%));
+
+	/* Controls */
+	--fg-control-hover-bg: hsl(210 40% 96%);
+	--fg-control-active-bg: hsl(214 95% 94%);
+	--fg-field-border: hsl(214 25% 86%);
+	--fg-field-hover-border: hsl(214 20% 74%);
+	--fg-field-shadow: 0 1px 1px rgb(15 23 42 / 0.04);
+	--fg-knob-shadow: 0 1px 2px rgb(15 23 42 / 0.18);
+	--fg-focus-ring: hsl(217 91% 55% / 0.2);
+	--fg-danger-bg: hsl(0 72% 51% / 0.08);
+	--fg-tag-bg: hsl(210 30% 93%);
+	--fg-tag-fg: var(--fg-fg);
+
+	/* Tag palette: `color: 'blue'` on an option resolves to `--fg-tag-blue`. */
+	--fg-tag-gray: hsl(210 20% 92%);
+	--fg-tag-red: hsl(0 85% 92%);
+	--fg-tag-orange: hsl(28 95% 89%);
+	--fg-tag-yellow: hsl(50 95% 85%);
+	--fg-tag-green: hsl(140 55% 88%);
+	--fg-tag-teal: hsl(175 55% 86%);
+	--fg-tag-blue: hsl(212 95% 91%);
+	--fg-tag-purple: hsl(265 85% 93%);
+	--fg-tag-pink: hsl(330 85% 93%);
+
+	/* Typography */
+	--fg-font: inherit;
+	--fg-font-size: var(--fm-font-size-row, 13px);
+	--fg-font-size-small: var(--fm-font-size-caption, 11px);
+	--fg-line-height: 1.4;
+
+	/* Motion and stacking */
+	--fg-duration: var(--fm-duration-hover, 80ms);
+	--fg-duration-control: var(--fm-duration-toggle, 120ms);
+	--fg-z-frozen: 2;
+	--fg-z-head: 4;
+}
+
+.dark,
+[data-theme="dark"] {
+	--fg-bg: var(--fm-surface-bg, hsl(222 30% 9%));
+	--fg-fg: var(--fm-surface-fg, hsl(210 40% 96%));
+	--fg-muted-fg: var(--fm-muted-fg, hsl(215 18% 62%));
+	--fg-border: var(--fm-surface-border, hsl(217 22% 20%));
+	--fg-head-bg: hsl(222 28% 11%);
+	--fg-row-hover-bg: hsl(222 26% 12%);
+	--fg-row-selected-bg: hsl(217 60% 18%);
+	--fg-range-bg: hsl(217 91% 60% / 0.16);
+	--fg-frozen-shadow: 4px 0 6px -4px rgb(0 0 0 / 0.6);
+	--fg-card-bg: hsl(222 28% 12%);
+	--fg-card-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+	--fg-control-hover-bg: hsl(222 24% 15%);
+	--fg-control-active-bg: hsl(217 50% 22%);
+	--fg-field-border: hsl(217 20% 26%);
+	--fg-field-hover-border: hsl(217 18% 38%);
+	--fg-field-shadow: none;
+	--fg-knob-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+	--fg-focus-ring: hsl(217 91% 60% / 0.3);
+	--fg-danger-bg: hsl(0 72% 51% / 0.16);
+	--fg-data-1: #338ced;
+	--fg-data-2: #e76624;
+	--fg-data-3: #00a888;
+	--fg-data-4: #d28e05;
+	--fg-data-5: #e24d8b;
+	--fg-data-6: #0aac23;
+	--fg-data-7: #9887ef;
+	--fg-data-8: #eb6263;
+	--fg-data-other: hsl(217 10% 42%);
+	--fg-chart-grid: hsl(217 16% 20%);
+	--fg-graph-edge: hsl(217 14% 30%);
+	--fg-tag-bg: hsl(217 20% 22%);
+	--fg-tag-gray: hsl(217 14% 26%);
+	--fg-tag-red: hsl(0 45% 28%);
+	--fg-tag-orange: hsl(28 55% 27%);
+	--fg-tag-yellow: hsl(48 50% 24%);
+	--fg-tag-green: hsl(140 35% 23%);
+	--fg-tag-teal: hsl(175 40% 22%);
+	--fg-tag-blue: hsl(212 55% 28%);
+	--fg-tag-purple: hsl(265 40% 31%);
+	--fg-tag-pink: hsl(330 40% 30%);
+}
+
+/* ─── Root ────────────────────────────────────────────────────────────── */
+
+.fg-root {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	height: 100%;
+	color: var(--fg-fg);
+	background: var(--fg-bg);
+	font-family: var(--fg-font);
+	font-size: var(--fg-font-size);
+	line-height: var(--fg-line-height);
+}
+
+.fg-root *,
+.fg-menu * {
+	box-sizing: border-box;
+}
+
+.fg-muted {
+	color: var(--fg-muted-fg);
+}
+
+.fg-icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--fg-muted-fg);
+}
+
+/* ─── Buttons ─────────────────────────────────────────────────────────── */
+
+.fg-button,
+.fg-icon-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: transparent;
+	color: var(--fg-muted-fg);
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background var(--fg-duration), color var(--fg-duration);
+}
+
+.fg-icon-button {
+	justify-content: center;
+	width: 28px;
+	padding: 0;
+}
+
+.fg-button:hover,
+.fg-icon-button:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-button:focus-visible,
+.fg-icon-button:focus-visible,
+.fg-tab:focus-visible,
+.fg-group-toggle:focus-visible,
+.fg-add-button:focus-visible,
+.fg-head-add:focus-visible {
+	outline: 2px solid var(--fg-accent);
+	outline-offset: -2px;
+}
+
+.fg-button[data-active] {
+	background: var(--fg-control-active-bg);
+	color: var(--fg-accent);
+}
+
+.fg-button[data-primary] {
+	background: var(--fg-accent);
+	color: var(--fg-accent-fg);
+}
+
+.fg-button[data-primary]:hover {
+	filter: brightness(1.08);
+}
+
+.fg-button[data-danger] {
+	color: var(--fg-danger);
+}
+
+.fg-badge {
+	min-width: 16px;
+	padding: 0 4px;
+	border-radius: 8px;
+	background: var(--fg-accent);
+	color: var(--fg-accent-fg);
+	font-size: var(--fg-font-size-small);
+	line-height: 16px;
+	text-align: center;
+}
+
+/* ─── Toolbar ─────────────────────────────────────────────────────────── */
+
+.fg-toolbar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 44px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-toolbar-side {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+
+.fg-toolbar-side[data-side="left"] {
+	flex: 1;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.fg-toolbar-item {
+	display: flex;
+	flex: none;
+}
+
+.fg-toolbar-spacer {
+	flex: 1;
+}
+
+.fg-selection-bar {
+	justify-content: flex-start;
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-selection-count {
+	padding: 0 8px;
+	font-weight: 600;
+}
+
+.fg-tabs {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.fg-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: transparent;
+	color: var(--fg-muted-fg);
+	font: inherit;
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.fg-tab:hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-tab[data-active] {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-tab[data-dragging] {
+	z-index: 1;
+	opacity: 0.8;
+}
+
+.fg-search {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 4px 0 8px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	color: var(--fg-muted-fg);
+}
+
+.fg-search:focus-within {
+	border-color: var(--fg-accent);
+}
+
+.fg-search input {
+	width: 160px;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+}
+
+.fg-search .fg-icon-button {
+	width: 20px;
+	height: 20px;
+}
+
+/* ─── Filter bar ──────────────────────────────────────────────────────── */
+
+.fg-filter-bar {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-chip {
+	display: inline-flex;
+	align-items: stretch;
+	height: 26px;
+	border: 1px solid var(--fg-border);
+	border-radius: 13px;
+	overflow: hidden;
+}
+
+.fg-chip-body,
+.fg-chip-remove {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	border: 0;
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+	cursor: pointer;
+}
+
+.fg-chip-body {
+	max-width: 320px;
+	padding: 0 4px 0 10px;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.fg-chip-body span {
+	overflow: hidden;
+	color: var(--fg-muted-fg);
+	text-overflow: ellipsis;
+}
+
+.fg-chip-remove {
+	padding: 0 8px 0 4px;
+	color: var(--fg-muted-fg);
+}
+
+.fg-chip-body:hover,
+.fg-chip-remove:hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-chip-clear {
+	height: 26px;
+}
+
+/* ─── Grid ────────────────────────────────────────────────────────────── */
+
+.fg-grid {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	outline: 0;
+}
+
+.fg-scroller {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.fg-canvas {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 100%;
+	min-height: 100%;
+}
+
+.fg-body {
+	position: relative;
+	flex: none;
+}
+
+.fg-row {
+	display: flex;
+	background: var(--fg-bg);
+}
+
+/* Rows span the viewport even when the columns do not fill it. */
+.fg-row {
+	min-width: 100%;
+}
+
+.fg-body > .fg-row {
+	position: absolute;
+	top: 0;
+	left: 0;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-body > .fg-row:hover {
+	--fg-row-bg: var(--fg-row-hover-bg);
+}
+
+.fg-row[data-selected] {
+	--fg-row-bg: var(--fg-row-selected-bg);
+}
+
+.fg-spacer {
+	flex: none;
+}
+
+/* Cells carry their own background so frozen cells cover what scrolls under them. */
+.fg-cell,
+.fg-gutter {
+	position: relative;
+	display: flex;
+	flex: none;
+	align-items: center;
+	min-width: 0;
+	background: var(--fg-row-bg, var(--fg-bg));
+}
+
+.fg-cell {
+	gap: 6px;
+	padding: 0 var(--fg-cell-padding-x);
+	border-right: 1px solid var(--fg-border);
+	overflow: hidden;
+	cursor: default;
+	user-select: none;
+}
+
+.fg-cell[data-frozen],
+.fg-gutter {
+	position: sticky;
+	z-index: var(--fg-z-frozen);
+}
+
+.fg-gutter {
+	left: 0;
+	justify-content: flex-end;
+	gap: 2px;
+	padding-right: 6px;
+}
+
+.fg-cell[data-frozen-last] {
+	box-shadow: var(--fg-frozen-shadow);
+	clip-path: inset(0 -8px 0 0);
+}
+
+.fg-cell[data-align="right"] {
+	justify-content: flex-end;
+}
+
+.fg-cell[data-align="center"] {
+	justify-content: center;
+}
+
+.fg-cell[data-wrap] {
+	align-items: flex-start;
+	padding-top: var(--fg-cell-padding-y);
+	padding-bottom: var(--fg-cell-padding-y);
+}
+
+.fg-cell[data-primary] {
+	font-weight: 500;
+}
+
+.fg-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fg-cell[data-wrap] .fg-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.fg-cell[data-wrap] .fg-tags {
+	flex-wrap: wrap;
+}
+
+.fg-link {
+	text-decoration: underline;
+	text-decoration-color: var(--fg-border);
+	text-underline-offset: 3px;
+}
+
+.fg-placeholder {
+	color: var(--fg-muted-fg);
+}
+
+.fg-cell[data-in-range] {
+	background-image: linear-gradient(var(--fg-range-bg), var(--fg-range-bg));
+}
+
+/* The focus ring is an inset shadow so it never shifts layout or gets clipped. */
+.fg-cell[data-active] {
+	z-index: 1;
+	box-shadow: inset 0 0 0 2px var(--fg-accent);
+}
+
+.fg-cell[data-active][data-frozen] {
+	z-index: calc(var(--fg-z-frozen) + 1);
+}
+
+.fg-cell[data-active][data-frozen-last] {
+	box-shadow: inset 0 0 0 2px var(--fg-accent), var(--fg-frozen-shadow);
+}
+
+.fg-cell[data-editing] {
+	padding: 0;
+	overflow: visible;
+	user-select: text;
+}
+
+.fg-editor {
+	width: 100%;
+	height: 100%;
+	padding: 0 var(--fg-cell-padding-x);
+	border: 0;
+	outline: 0;
+	background: var(--fg-bg);
+	color: var(--fg-fg);
+	font: inherit;
+	box-shadow: inset 0 0 0 2px var(--fg-accent);
+}
+
+.fg-editor[data-multiline] {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 5;
+	min-height: 96px;
+	padding: var(--fg-cell-padding-y) var(--fg-cell-padding-x);
+	resize: vertical;
+	box-shadow: inset 0 0 0 2px var(--fg-accent), 0 6px 18px rgb(15 23 42 / 0.16);
+}
+
+.fg-cell[data-align="right"] .fg-editor {
+	text-align: right;
+}
+
+/* Hover-only affordances */
+.fg-cell-action,
+.fg-open,
+.fg-handle {
+	opacity: 0;
+	transition: opacity var(--fg-duration);
+}
+
+.fg-row:hover .fg-cell-action,
+.fg-row:hover .fg-open,
+.fg-row:hover .fg-handle,
+.fg-cell[data-active] .fg-cell-action {
+	opacity: 1;
+}
+
+.fg-cell-action {
+	display: inline-flex;
+	flex: none;
+	margin-left: auto;
+	padding: 3px;
+	border-radius: 4px;
+	color: var(--fg-muted-fg);
+}
+
+.fg-cell-action:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-open {
+	flex: none;
+	margin-left: auto;
+	height: 22px;
+	padding: 0 6px;
+	border: 1px solid var(--fg-border);
+	border-radius: 4px;
+	background: var(--fg-bg);
+	color: var(--fg-muted-fg);
+	font: inherit;
+	font-size: var(--fg-font-size-small);
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.fg-open:hover {
+	color: var(--fg-fg);
+}
+
+.fg-handle {
+	display: inline-flex;
+	color: var(--fg-muted-fg);
+	cursor: grab;
+	touch-action: none;
+}
+
+.fg-grid[data-dragging] {
+	cursor: grabbing;
+	user-select: none;
+}
+
+/* Where dragged rows would land: a bar on the edge of the line under the pointer. */
+.fg-body > .fg-row[data-drop]::after {
+	position: absolute;
+	right: 0;
+	left: 0;
+	z-index: 6;
+	height: 2px;
+	background: var(--fg-accent);
+	content: "";
+	pointer-events: none;
+}
+
+.fg-body > .fg-row[data-drop="before"]::after {
+	top: -1px;
+}
+
+.fg-body > .fg-row[data-drop="after"]::after {
+	bottom: -1px;
+}
+
+.fg-row[data-dragging] {
+	opacity: 0.4;
+}
+
+/* What follows the pointer during a drag. */
+.fg-drag-overlay {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	pointer-events: none;
+}
+
+.fg-drag-ghost {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 280px;
+	height: 32px;
+	padding: 0 12px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	background: var(--fg-bg);
+	box-shadow: 0 6px 18px rgb(15 23 42 / 0.16);
+	color: var(--fg-fg);
+	font-weight: 500;
+	cursor: grabbing;
+}
+
+/* ─── Checkbox ────────────────────────────────────────────────────────── */
+
+.fg-check {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	border: 1.5px solid var(--fg-muted-fg);
+	border-radius: 4px;
+	background: var(--fg-bg);
+	color: var(--fg-accent-fg);
+	cursor: pointer;
+}
+
+.fg-check[data-checked] {
+	border-color: var(--fg-accent);
+	background: var(--fg-accent);
+}
+
+.fg-cell[data-readonly] .fg-check {
+	cursor: default;
+	opacity: 0.6;
+}
+
+/* Row checkboxes stay quiet until the row is hovered or something is selected. */
+.fg-row-check {
+	opacity: 0;
+}
+
+.fg-row:hover .fg-row-check,
+.fg-row-check[data-checked],
+.fg-head .fg-row-check {
+	opacity: 1;
+}
+
+/* ─── Tags ────────────────────────────────────────────────────────────── */
+
+.fg-tags {
+	display: flex;
+	gap: 4px;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.fg-tag,
+.fg-ref,
+.fg-file {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 4px;
+	background: var(--fg-tag-bg);
+	color: var(--fg-tag-fg);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.fg-ref {
+	background: transparent;
+	border: 1px solid var(--fg-border);
+}
+
+/* ─── Header ──────────────────────────────────────────────────────────── */
+
+.fg-head {
+	flex: none;
+	height: 36px;
+	border-bottom: 1px solid var(--fg-border);
+	--fg-row-bg: var(--fg-head-bg);
+	background: var(--fg-head-bg);
+}
+
+.fg-head[data-sticky] {
+	position: sticky;
+	top: 0;
+	z-index: var(--fg-z-head);
+}
+
+.fg-head-cell {
+	color: var(--fg-head-fg);
+	font-weight: 500;
+	cursor: pointer;
+	touch-action: none;
+}
+
+.fg-head-cell:hover {
+	color: var(--fg-fg);
+}
+
+.fg-head-cell[data-dragging] {
+	z-index: 10;
+	opacity: 0.85;
+	box-shadow: 0 4px 14px rgb(15 23 42 / 0.18);
+}
+
+.fg-head-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fg-head-sort {
+	display: inline-flex;
+	flex: none;
+	color: var(--fg-accent);
+}
+
+.fg-resize {
+	position: absolute;
+	top: 0;
+	right: -1px;
+	bottom: 0;
+	width: 7px;
+	cursor: col-resize;
+	touch-action: none;
+}
+
+.fg-resize:hover,
+.fg-resize:active {
+	background: var(--fg-accent);
+}
+
+.fg-head-add {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	border: 0;
+	background: transparent;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+}
+
+.fg-head-add:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+/* ─── Groups, add row, footer ─────────────────────────────────────────── */
+
+.fg-group {
+	align-items: flex-end;
+	--fg-row-bg: var(--fg-group-bg);
+}
+
+.fg-group-toggle,
+.fg-add-button {
+	position: sticky;
+	left: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	padding: 0 12px;
+	border: 0;
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.fg-group-count {
+	color: var(--fg-muted-fg);
+	font-weight: 400;
+}
+
+.fg-add {
+	align-items: center;
+}
+
+.fg-add-button {
+	color: var(--fg-muted-fg);
+	font-weight: 400;
+}
+
+.fg-add-button:hover {
+	color: var(--fg-fg);
+}
+
+.fg-foot {
+	color: var(--fg-muted-fg);
+	--fg-row-bg: var(--fg-head-bg);
+	background: var(--fg-head-bg);
+}
+
+.fg-foot-sticky {
+	position: sticky;
+	bottom: 0;
+	z-index: var(--fg-z-head);
+	flex: none;
+	height: 36px;
+	margin-top: auto;
+	border-top: 1px solid var(--fg-border);
+}
+
+.fg-foot-cell {
+	justify-content: flex-end;
+	border-right-color: transparent;
+	cursor: pointer;
+}
+
+.fg-foot-cell[data-disabled] {
+	cursor: default;
+}
+
+.fg-foot-cell:not([data-disabled]):hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-foot-hint {
+	opacity: 0;
+}
+
+.fg-foot-cell:hover .fg-foot-hint {
+	opacity: 1;
+}
+
+.fg-foot-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--fg-font-size-small);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.fg-foot-value {
+	flex: none;
+	color: var(--fg-fg);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.fg-cell[data-kind="number"] {
+	font-variant-numeric: tabular-nums;
+}
+
+/* ─── Cards: shared by list, board and gallery ────────────────────────── */
+
+.fg-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--fg-card-border);
+	border-radius: var(--fg-card-radius);
+	background: var(--fg-card-bg);
+	box-shadow: var(--fg-card-shadow);
+	transition: border-color var(--fg-duration), opacity var(--fg-duration);
+}
+
+.fg-card:hover {
+	border-color: var(--fg-field-hover-border);
+}
+
+.fg-card[data-selected] {
+	border-color: var(--fg-accent);
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-card[data-dragging] {
+	opacity: 0.4;
+}
+
+/* Where a dragged card would land: a bar in the gap above or below. */
+.fg-card[data-drop]::before {
+	position: absolute;
+	right: 0;
+	left: 0;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--fg-accent);
+	content: "";
+}
+
+.fg-card[data-drop="before"]::before {
+	top: -6px;
+}
+
+.fg-card[data-drop="after"]::before {
+	bottom: -6px;
+}
+
+.fg-card-cover {
+	flex: none;
+	height: var(--fg-cover-height, 132px);
+	margin: -10px -12px 2px;
+	overflow: hidden;
+	border-bottom: 1px solid var(--fg-card-border);
+	border-radius: calc(var(--fg-card-radius) - 1px) calc(var(--fg-card-radius) - 1px) 0 0;
+	background: var(--fg-cover-bg);
+}
+
+.fg-card-cover img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.fg-card-title {
+	display: flex;
+	min-width: 0;
+	font-weight: 600;
+}
+
+.fg-card-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.fg-card-fields:empty {
+	display: none;
+}
+
+.fg-field {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	min-height: 24px;
+	margin: 0 -4px;
+	padding: 1px 4px;
+	border-radius: 4px;
+}
+
+.fg-field:not([data-readonly]):hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-field[data-active] {
+	box-shadow: inset 0 0 0 2px var(--fg-accent);
+}
+
+.fg-field[data-editing] {
+	padding: 0;
+	box-shadow: none;
+	user-select: text;
+}
+
+.fg-field .fg-editor {
+	min-height: 24px;
+	padding: 1px 4px;
+	border-radius: 4px;
+}
+
+.fg-field .fg-editor[data-multiline] {
+	position: static;
+	padding: 4px;
+}
+
+.fg-field-label {
+	min-width: 0;
+	overflow: hidden;
+	color: var(--fg-muted-fg);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fg-field[data-readonly] .fg-check {
+	cursor: default;
+	opacity: 0.6;
+}
+
+/* Cards have room: titles wrap, tags flow onto further lines. */
+.fg-card:not(.fg-list-row) .fg-field[data-title] .fg-text {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.fg-card:not(.fg-list-row) .fg-tags {
+	flex-wrap: wrap;
+}
+
+.fg-card-check,
+.fg-card > .fg-open {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+	margin: 0;
+	opacity: 0;
+	transition: opacity var(--fg-duration);
+}
+
+.fg-card > .fg-open {
+	top: 7px;
+}
+
+.fg-card-check ~ .fg-open {
+	right: 34px;
+}
+
+.fg-card:hover > .fg-card-check,
+.fg-card:hover > .fg-open,
+.fg-card[data-active] > .fg-open,
+.fg-card-check[data-checked] {
+	opacity: 1;
+}
+
+/* While the title is being edited the corner controls would sit on top of the text. */
+.fg-card:not(.fg-list-row):has(.fg-card-title [data-editing]) > .fg-open,
+.fg-card:not(.fg-list-row):has(.fg-card-title [data-editing]) > .fg-card-check:not([data-checked]) {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* The list reuses the row indicator; the gallery marks the side of a card. */
+.fg-list-row.fg-card[data-drop]::before {
+	content: none;
+}
+
+.fg-gallery .fg-card[data-drop]::before {
+	top: 0;
+	bottom: 0;
+	width: 2px;
+	height: auto;
+}
+
+.fg-gallery .fg-card[data-drop="before"]::before {
+	right: auto;
+	left: -7px;
+}
+
+.fg-gallery .fg-card[data-drop="after"]::before {
+	right: -7px;
+	left: auto;
+}
+
+.fg-card[data-draggable] {
+	cursor: grab;
+}
+
+.fg-grid[data-dragging] .fg-card {
+	cursor: grabbing;
+}
+
+/* ─── List ────────────────────────────────────────────────────────────── */
+
+.fg-list .fg-body > .fg-row {
+	width: 100%;
+}
+
+.fg-list-row.fg-card {
+	flex-direction: row;
+	align-items: center;
+	gap: 12px;
+	padding: 0 16px;
+	border: 0;
+	border-bottom: 1px solid var(--fg-border);
+	border-radius: 0;
+	background: var(--fg-row-bg, var(--fg-bg));
+	box-shadow: none;
+}
+
+.fg-list-row .fg-card-title {
+	flex: 0 1 auto;
+	min-width: 96px;
+	font-weight: 500;
+}
+
+.fg-list-row .fg-card-fields {
+	flex: 1;
+	flex-direction: row;
+	justify-content: flex-end;
+	gap: 10px;
+	overflow: hidden;
+}
+
+.fg-list-row .fg-card-fields .fg-field {
+	flex: none;
+	max-width: 240px;
+	margin: 0;
+}
+
+.fg-list-row .fg-card-fields:empty {
+	display: flex;
+}
+
+.fg-list-row > .fg-card-check,
+.fg-list-row > .fg-open {
+	position: static;
+}
+
+.fg-list-row > .fg-card-check {
+	order: -1;
+}
+
+/* ─── Gallery ─────────────────────────────────────────────────────────── */
+
+.fg-gallery-row,
+.fg-gallery-line {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+}
+
+.fg-gallery-row {
+	display: grid;
+	gap: 12px;
+	align-items: stretch;
+	padding: 6px 16px;
+}
+
+.fg-gallery-line {
+	display: flex;
+	align-items: center;
+	padding: 0 4px;
+}
+
+.fg-gallery[data-size="small"] {
+	--fg-cover-height: 96px;
+}
+
+.fg-gallery[data-size="large"] {
+	--fg-cover-height: 184px;
+}
+
+/* ─── Board ───────────────────────────────────────────────────────────── */
+
+.fg-board-scroller {
+	flex: 1;
+	min-width: 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior: contain;
+}
+
+.fg-board-canvas {
+	position: relative;
+	min-width: 100%;
+	height: 100%;
+}
+
+.fg-board-column {
+	position: absolute;
+	top: 12px;
+	bottom: 12px;
+	left: 0;
+	display: flex;
+	flex-direction: column;
+	border-radius: var(--fg-card-radius);
+	background: var(--fg-board-column-bg);
+	transition: box-shadow var(--fg-duration);
+}
+
+.fg-board-column[data-collapsed] {
+	bottom: auto;
+}
+
+.fg-board-column[data-drop-target] {
+	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+}
+
+.fg-board-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	height: 40px;
+	padding: 0 2px;
+}
+
+.fg-board-head .fg-group-toggle,
+.fg-board-foot .fg-add-button {
+	position: static;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.fg-board-body {
+	flex: 1;
+	min-height: 0;
+	padding: 0 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.fg-board-cards {
+	position: relative;
+}
+
+.fg-board-slot {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	padding-bottom: 8px;
+}
+
+.fg-board-foot {
+	flex: none;
+	padding: 0 2px 4px;
+}
+
+.fg-grid[data-dragging] {
+	user-select: none;
+}
+
+.fg-board > .fg-empty {
+	margin: auto;
+}
+
+.fg-empty p {
+	margin: 0 0 12px;
+}
+
+.fg-custom-view {
+	overflow: auto;
+}
+
+/* ─── Chart ───────────────────────────────────────────────────────────── */
+
+.fg-chart {
+	flex-direction: column;
+	gap: 8px;
+	padding: 16px 20px 12px;
+}
+
+.fg-chart-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px 20px;
+}
+
+.fg-chart-title {
+	color: var(--fg-fg);
+	font-weight: 600;
+}
+
+.fg-chart-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	margin: 0;
+	padding: 0;
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	list-style: none;
+}
+
+.fg-chart-legend li {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.fg-chart-legend-value {
+	color: var(--fg-fg);
+	font-variant-numeric: tabular-nums;
+}
+
+.fg-chart-swatch {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	border-radius: 3px;
+}
+
+.fg-chart-plot {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.fg-chart-svg {
+	display: block;
+	overflow: visible;
+}
+
+.fg-chart-grid {
+	stroke: var(--fg-chart-grid);
+	stroke-width: 1;
+	shape-rendering: crispEdges;
+}
+
+.fg-chart-grid[data-zero] {
+	stroke: var(--fg-border);
+}
+
+.fg-chart-tick,
+.fg-chart-label,
+.fg-chart-value,
+.fg-chart-total-label {
+	fill: var(--fg-muted-fg);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.fg-chart-value {
+	fill: var(--fg-fg);
+}
+
+.fg-chart-total {
+	fill: var(--fg-fg);
+	font-size: 26px;
+	font-weight: 600;
+}
+
+.fg-chart-hit {
+	fill: transparent;
+}
+
+.fg-chart-hit[data-active]:not([data-line]) {
+	fill: var(--fg-row-hover-bg);
+}
+
+.fg-chart-bar,
+.fg-chart-slice {
+	transition: opacity var(--fg-duration);
+}
+
+.fg-chart-bar[data-dim],
+.fg-chart-slice[data-dim] {
+	opacity: 0.45;
+}
+
+.fg-chart-line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.fg-chart-area {
+	opacity: 0.1;
+}
+
+/* Markers carry a ring in the surface colour so they stay legible over lines. */
+.fg-chart-dot {
+	stroke: var(--fg-bg);
+	stroke-width: 2;
+}
+
+.fg-chart-crosshair {
+	stroke: var(--fg-border);
+	stroke-width: 1;
+	pointer-events: none;
+}
+
+.fg-chart-tip {
+	position: absolute;
+	z-index: 5;
+	min-width: 120px;
+	max-width: 240px;
+	padding: 8px 10px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	background: var(--fg-bg);
+	box-shadow: 0 6px 18px rgb(15 23 42 / 0.16);
+	color: var(--fg-fg);
+	font-size: var(--fg-font-size-small);
+	pointer-events: none;
+	transform: translateX(-50%);
+}
+
+.fg-chart-tip-title {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.fg-chart-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--fg-muted-fg);
+}
+
+.fg-chart-tip-row b {
+	margin-left: auto;
+	padding-left: 12px;
+	color: var(--fg-fg);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.fg-chart-note {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+}
+
+.fg-chart .fg-empty,
+.fg-graph .fg-empty {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	width: auto;
+	pointer-events: none;
+}
+
+/* Present for screen readers only. */
+.fg-sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* ─── Graph ───────────────────────────────────────────────────────────── */
+
+.fg-graph-surface {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+
+.fg-graph-surface:active {
+	cursor: grabbing;
+}
+
+.fg-graph-surface[data-hover] {
+	cursor: pointer;
+}
+
+.fg-graph-canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+
+.fg-graph-legend {
+	position: absolute;
+	top: 12px;
+	left: 16px;
+	max-width: 60%;
+	padding: 6px 10px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	background: var(--fg-bg);
+}
+
+.fg-graph-controls {
+	position: absolute;
+	right: 12px;
+	bottom: 12px;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	background: var(--fg-bg);
+	cursor: default;
+}
+
+.fg-graph-summary {
+	padding: 0 8px;
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	font-variant-numeric: tabular-nums;
+}
+
+/* ─── Empty and loading ───────────────────────────────────────────────── */
+
+.fg-empty {
+	position: sticky;
+	left: 0;
+	width: min(100%, 100cqw);
+	padding: 48px 16px;
+	color: var(--fg-muted-fg);
+	text-align: center;
+}
+
+.fg-loading {
+	position: absolute;
+	right: 12px;
+	bottom: 48px;
+	padding: 4px 10px;
+	border: 1px solid var(--fg-border);
+	border-radius: 12px;
+	background: var(--fg-bg);
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	pointer-events: none;
+}
+
+/* ─── Menu bodies (rendered inside fancy-menus surfaces) ──────────────── */
+
+/*
+ * fancy-menus pads its body for list rows. Our bodies own their spacing so
+ * that dividers run edge to edge and every inset is the same 12px.
+ */
+.fg-menu {
+	display: flex;
+	flex-direction: column;
+	margin: calc(-1 * var(--fm-body-padding-y, 4px)) calc(-1 * var(--fm-body-padding-x, 4px));
+	color: var(--fg-fg);
+	font-size: var(--fg-font-size);
+	line-height: var(--fg-line-height);
+}
+
+.dark .fg-menu,
+[data-theme="dark"] .fg-menu {
+	color-scheme: dark;
+}
+
+/* Carries a grid's theme class into the portal without adding a box. */
+.fg-menu-scope {
+	display: contents;
+}
+
+/* Sections stack with a hairline between them. */
+.fg-menu-section {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 4px;
+}
+
+.fg-menu-section + .fg-menu-section,
+.fg-menu-search + .fg-menu-list,
+.fg-menu-list + .fg-menu-section {
+	border-top: 1px solid var(--fg-border);
+}
+
+.fg-menu-section[data-padded] {
+	gap: 8px;
+	padding: 12px;
+}
+
+.fg-menu-section[data-footer] {
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+}
+
+/* ── Picker: search header + option list ── */
+
+.fg-menu-search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 38px;
+	padding: 0 12px;
+	color: var(--fg-muted-fg);
+}
+
+.fg-menu-search input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+}
+
+.fg-menu-search input::placeholder,
+.fg-menu-input::placeholder {
+	color: var(--fg-muted-fg);
+	opacity: 0.8;
+}
+
+.fg-menu-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	max-height: 280px;
+	padding: 4px;
+	overflow-y: auto;
+}
+
+.fg-menu-option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+	padding: 3px 8px;
+	border-radius: 5px;
+	cursor: pointer;
+}
+
+.fg-menu-option > svg {
+	flex: none;
+	color: var(--fg-accent);
+}
+
+.fg-menu-option[data-static] {
+	cursor: default;
+}
+
+.fg-menu-option[data-active] {
+	background: var(--fm-row-active-bg, var(--fg-control-hover-bg));
+}
+
+.fg-menu-option-body {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fg-menu-option-body a {
+	overflow: hidden;
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--fg-border);
+	text-overflow: ellipsis;
+	text-underline-offset: 3px;
+}
+
+.fg-menu-option-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 2px 0;
+}
+
+.fg-menu-option-text small {
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+}
+
+.fg-menu-empty,
+.fg-menu-hint {
+	color: var(--fg-muted-fg);
+}
+
+.fg-menu-empty {
+	padding: 14px 8px;
+	text-align: center;
+}
+
+.fg-menu-hint {
+	padding: 2px 0;
+}
+
+/* ── Fields ── */
+
+.fg-menu-input,
+.fg-select select {
+	width: 100%;
+	min-width: 0;
+	height: 30px;
+	padding: 0 9px;
+	border: 1px solid var(--fg-field-border);
+	border-radius: var(--fg-radius);
+	outline: 0;
+	background: var(--fg-bg);
+	box-shadow: var(--fg-field-shadow);
+	color: var(--fg-fg);
+	font: inherit;
+	transition: border-color var(--fg-duration), box-shadow var(--fg-duration);
+}
+
+.fg-menu-input:hover,
+.fg-select select:hover {
+	border-color: var(--fg-field-hover-border);
+}
+
+.fg-menu-input:focus,
+.fg-select select:focus-visible {
+	border-color: var(--fg-accent);
+	box-shadow: 0 0 0 3px var(--fg-focus-ring);
+}
+
+.fg-select {
+	position: relative;
+	display: inline-flex;
+	min-width: 0;
+}
+
+.fg-select select {
+	padding-right: 26px;
+	appearance: none;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+.fg-select > svg {
+	position: absolute;
+	top: 50%;
+	right: 9px;
+	color: var(--fg-muted-fg);
+	pointer-events: none;
+	transform: translateY(-50%);
+}
+
+.fg-menu-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.fg-menu-field > span {
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	font-weight: 500;
+}
+
+/* ── Setting rows: label left, control right ── */
+
+.fg-menu-heading {
+	padding: 6px 12px 2px;
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	font-weight: 500;
+}
+
+.fg-menu-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 34px;
+	padding: 0 8px;
+}
+
+.fg-switch {
+	position: relative;
+	flex: none;
+	width: 30px;
+	height: 18px;
+	padding: 0;
+	border: 0;
+	border-radius: 9px;
+	background: var(--fg-field-hover-border);
+	cursor: pointer;
+	transition: background var(--fg-duration-control);
+}
+
+.fg-switch::after {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--fg-accent-fg);
+	box-shadow: var(--fg-knob-shadow);
+	content: "";
+	transition: transform var(--fg-duration-control);
+}
+
+.fg-switch[aria-checked="true"] {
+	background: var(--fg-accent);
+}
+
+.fg-switch[aria-checked="true"]::after {
+	transform: translateX(12px);
+}
+
+.fg-segmented {
+	display: inline-flex;
+	flex: none;
+	gap: 2px;
+	padding: 2px;
+	border-radius: var(--fg-radius);
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-segmented[data-fill] {
+	display: flex;
+	flex-wrap: wrap;
+}
+
+.fg-segmented[data-fill] button {
+	flex: 1 0 22%;
+	min-width: 0;
+	padding: 0 4px;
+}
+
+.fg-segmented button {
+	height: 26px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: calc(var(--fg-radius) - 2px);
+	background: transparent;
+	color: var(--fg-muted-fg);
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background var(--fg-duration), color var(--fg-duration);
+}
+
+.fg-segmented button:hover {
+	color: var(--fg-fg);
+}
+
+.fg-segmented button[aria-checked="true"] {
+	background: var(--fg-bg);
+	box-shadow: var(--fg-knob-shadow);
+	color: var(--fg-fg);
+	font-weight: 500;
+}
+
+.fg-switch:focus-visible,
+.fg-segmented button:focus-visible,
+.fg-menu-action:focus-visible,
+.fg-menu-remove:focus-visible,
+.fg-menu-tag:focus-visible {
+	outline: 2px solid var(--fg-accent);
+	outline-offset: 1px;
+}
+
+/* ── Actions ── */
+
+.fg-menu-action {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 30px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition: background var(--fg-duration), color var(--fg-duration);
+}
+
+.fg-menu-action > svg {
+	flex: none;
+	color: var(--fg-muted-fg);
+}
+
+.fg-menu-action:hover:not(:disabled) {
+	background: var(--fm-row-active-bg, var(--fg-control-hover-bg));
+}
+
+.fg-menu-action:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+
+.fg-menu-action[data-quiet] {
+	color: var(--fg-muted-fg);
+}
+
+.fg-menu-action[data-quiet]:hover {
+	color: var(--fg-fg);
+}
+
+/* `.fg-menu-danger` marks a destructive row in a fancy-menus list. */
+.fg-menu-danger,
+.fg-menu-danger svg,
+.fg-menu-action[data-danger],
+.fg-menu-action[data-danger] > svg {
+	color: var(--fg-danger);
+}
+
+.fg-menu-action[data-danger]:hover:not(:disabled) {
+	background: var(--fg-danger-bg);
+}
+
+.fg-menu-remove {
+	display: inline-flex;
+	flex: none;
+	/* The glyph, not the hit area, lines up with the 12px inset. */
+	position: relative;
+	left: 6px;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+	transition: background var(--fg-duration), color var(--fg-duration);
+}
+
+.fg-menu-remove:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+/* ── Date picker ── */
+
+.fg-cal-head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-left: 8px;
+}
+
+.fg-cal-title {
+	flex: 1;
+	font-weight: 600;
+}
+
+.fg-cal-head .fg-menu-remove {
+	left: 4px;
+}
+
+.fg-cal {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	outline: 0;
+}
+
+.fg-cal-row {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+}
+
+.fg-cal-weekday {
+	height: 26px;
+	color: var(--fg-muted-fg);
+	font-size: var(--fg-font-size-small);
+	line-height: 26px;
+	text-align: center;
+}
+
+.fg-cal-day {
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: transparent;
+	color: var(--fg-fg);
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+	transition: background var(--fg-duration);
+}
+
+.fg-cal-day:hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-cal-day[data-outside] {
+	color: var(--fg-muted-fg);
+	opacity: 0.55;
+}
+
+.fg-cal-day[data-today] {
+	color: var(--fg-accent);
+	font-weight: 600;
+}
+
+.fg-cal:focus-visible .fg-cal-day[data-cursor] {
+	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+}
+
+.fg-cal-day[aria-selected="true"] {
+	background: var(--fg-accent);
+	color: var(--fg-accent-fg);
+	font-weight: 600;
+	opacity: 1;
+}
+
+.fg-cal:focus-visible .fg-cal-day[aria-selected="true"][data-cursor] {
+	box-shadow: 0 0 0 1.5px var(--fg-bg), 0 0 0 3px var(--fg-accent);
+}
+
+.fg-cal-time {
+	width: 112px;
+}
+
+/* ── Filter and sort rules ── */
+
+.fg-rule {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px;
+	gap: 6px;
+	align-items: center;
+}
+
+.fg-rule[data-prefixed] {
+	grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1fr) 24px;
+}
+
+.fg-rule[data-sort] {
+	grid-template-columns: minmax(0, 1fr) auto 24px;
+}
+
+.fg-rule-prefix {
+	display: flex;
+	color: var(--fg-muted-fg);
+}
+
+/* A nested group: prefix, a framed box holding its own rules, remove. */
+.fg-rule[data-group] {
+	grid-template-columns: 68px minmax(0, 1fr) 24px;
+	align-items: start;
+}
+
+.fg-rule[data-group] > .fg-rule-prefix,
+.fg-rule[data-group] > .fg-menu-remove {
+	align-items: center;
+	min-height: 30px;
+	margin-top: 9px;
+}
+
+.fg-rule-group {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 8px;
+	border: 1px solid var(--fg-border);
+	border-radius: var(--fg-radius);
+	background: var(--fg-head-bg);
+}
+
+/* The inner remove buttons stay inside the frame. */
+.fg-rule-group .fg-menu-remove {
+	left: 0;
+}
+
+.fg-rule-group-actions,
+.fg-menu-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.fg-rule-group-actions {
+	margin: -4px -4px -4px 0;
+}
+
+.fg-rule-prefix:not(:has(select)) {
+	padding-left: 10px;
+}
+
+.fg-rule-value {
+	display: flex;
+	grid-column: 1 / span 2;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.fg-rule[data-prefixed] .fg-rule-value {
+	grid-column: 2 / span 2;
+}
+
+.fg-rule-value > * {
+	flex: 1;
+}
+
+.fg-rule-value:empty {
+	display: none;
+}
+
+.fg-menu-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 2px 0;
+}
+
+.fg-menu-tag {
+	display: inline-flex;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	cursor: pointer;
+	opacity: 0.45;
+	transition: opacity var(--fg-duration), box-shadow var(--fg-duration);
+}
+
+.fg-menu-tag:hover {
+	opacity: 0.8;
+}
+
+.fg-menu-tag[aria-pressed="true"] {
+	box-shadow: 0 0 0 1.5px var(--fg-bg), 0 0 0 3px var(--fg-accent);
+	opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fg-root *,
+	.fg-menu * {
+		transition: none !important;
+	}
+}

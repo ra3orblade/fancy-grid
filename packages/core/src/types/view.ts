@@ -1,0 +1,179 @@
+/**
+ * View state: plain, serialisable JSON that the end user edits at runtime.
+ * Never holds functions (hard rule 2).
+ */
+
+import type { IconParam, StorageConfig } from '@react-fancy-menus/core/types';
+import type { ReactNode } from 'react';
+import type { GridCtx } from './context';
+import type {
+	AggregateKind,
+	Align,
+	CardSize,
+	ChartKind,
+	ChartSort,
+	DateBucket,
+	DateQuickOption,
+	EmptyPlacement,
+	FilterCondition,
+	FilterOperator,
+	RowHeight,
+	SortDirection,
+	ViewKind,
+} from './enums';
+import type { ChartData } from './viz';
+
+export interface ViewProperty {
+	key: string;
+	visible: boolean;
+	width: number;
+	align?: Align;
+	aggregate?: AggregateKind;
+}
+
+export interface FilterRule {
+	id: string;
+	key: string;
+	condition: FilterCondition;
+	value?: any;
+	/** Date filters: relative preset; `value` is then a day count where relevant. */
+	quickOption?: DateQuickOption;
+}
+
+export interface FilterGroup {
+	id: string;
+	operator: FilterOperator;
+	rules: FilterNode[];
+}
+
+export type FilterNode = FilterRule | FilterGroup;
+
+export interface SortRule {
+	id: string;
+	key: string;
+	direction: SortDirection;
+	empty?: EmptyPlacement;
+}
+
+export interface GroupByState {
+	key: string;
+	/** Group ids the user collapsed. */
+	collapsed: string[];
+	/** Group ids the user hid. */
+	hidden: string[];
+	/** Manual group order; unknown groups follow in natural order. */
+	order: string[];
+}
+
+/** Card options of the board and gallery layouts. */
+export interface CardState {
+	size: CardSize;
+	/** File or URL property shown as the card's cover image (gallery). */
+	coverKey?: string;
+}
+
+/** Options of the chart layout. */
+export interface ChartState {
+	kind: ChartKind;
+	/** Property whose values are the categories (the x axis, or the slices). */
+	xKey?: string;
+	/** Number property aggregated per category; none counts records. */
+	yKey?: string;
+	/** How `yKey` is aggregated: sum, average, median, min or max. */
+	aggregate: AggregateKind;
+	/** Property that splits every category into series. */
+	seriesKey?: string;
+	stacked: boolean;
+	/** Span date categories are grouped into. */
+	dateBucket: DateBucket;
+	sort: ChartSort;
+	/** Print each value next to its mark. */
+	showValues: boolean;
+	showLegend: boolean;
+	/** Keep the category of records with no value. */
+	showEmpty: boolean;
+}
+
+/** Options of the graph layout. */
+export interface GraphState {
+	/** Properties whose values become links. */
+	linkKeys: string[];
+	/** Select property that colours the record nodes. */
+	colorKey?: string;
+	showLabels: boolean;
+}
+
+export interface ViewState {
+	id: string;
+	name: string;
+	kind: ViewKind;
+	/** Order is column order. */
+	properties: ViewProperty[];
+	filter: FilterGroup;
+	sorts: SortRule[];
+	groupBy?: GroupByState;
+	frozenCount: number;
+	rowHeight: RowHeight;
+	wrap: boolean;
+	/** Record ids in manual order; applied only while `sorts` is empty. */
+	manualOrder?: string[];
+	card?: CardState;
+	chart?: ChartState;
+	graph?: GraphState;
+}
+
+/** Loose shape accepted in `views.initial`; normalised against the properties. */
+export type ViewInit = Partial<Omit<ViewState, 'properties' | 'filter' | 'card' | 'chart' | 'graph'>> & {
+	id: string;
+	card?: Partial<CardState>;
+	chart?: Partial<ChartState>;
+	graph?: Partial<GraphState>;
+	properties?: Array<Partial<ViewProperty> & { key: string }>;
+	filter?: FilterGroup;
+};
+
+/** Renderer behind `ViewKind.Custom`. */
+export interface CustomViewConfig<TRecord = any> {
+	/** Name shown in the layout picker. Default "Custom". */
+	label?: string;
+	icon?: IconParam;
+	render: (view: ViewState, ctx: GridCtx<TRecord>) => ReactNode;
+}
+
+/** Developer-side options of the chart layout. */
+export interface ChartViewConfig<TRecord = any> {
+	/** Makes `ChartKind.Custom` available: charts of that kind render through it. */
+	render?: (data: ChartData, view: ViewState, ctx: GridCtx<TRecord>) => ReactNode;
+	/** Name of the custom kind in the type picker. Default "Custom". */
+	label?: string;
+	/** Text for a value on axes, labels and tooltips. Default: compact number. */
+	formatValue?: (value: number, view: ViewState, ctx: GridCtx<TRecord>) => string;
+	/** Chart kinds offered to the user. Default: all built-in ones. */
+	kinds?: ChartKind[];
+}
+
+/** Developer-side options of the graph layout. */
+export interface GraphViewConfig {
+	/**
+	 * Creates the graph's worker. Set it when your bundler does not handle
+	 * `new Worker(new URL(…, import.meta.url))` inside dependencies; point it at
+	 * `@react-fancy-grid/core/graph.worker`.
+	 */
+	createWorker?: () => Worker;
+}
+
+export interface ViewsConfig<TRecord = any> {
+	chart?: ChartViewConfig<TRecord>;
+	graph?: GraphViewConfig;
+	/** Makes `ViewKind.Custom` available: views of that kind render through it. */
+	custom?: CustomViewConfig<TRecord>;
+	/** Starting views when nothing is stored (uncontrolled). */
+	initial?: ViewInit[];
+	/** Controlled views. When set, the grid never keeps its own copy. */
+	value?: ViewState[];
+	/** Controlled active view id. */
+	activeId?: string;
+	onChange?: (views: ViewState[], activeId: string, ctx: GridCtx<TRecord>) => void;
+	/** Persist uncontrolled views. Key defaults to `fg.<grid id>.views`. */
+	storage?: StorageConfig;
+}

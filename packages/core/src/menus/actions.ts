@@ -1,0 +1,321 @@
+/**
+ * Menus that are plain lists: column actions, aggregate picker, group picker,
+ * row context menu and the property (column) list.
+ */
+
+import {
+	ArrowDown,
+	ArrowLineLeft,
+	ArrowSquareOut,
+	ArrowUp,
+	Calculator,
+	EyeSlash,
+	Funnel,
+	Rows,
+	TextAlignCenter,
+	TextAlignLeft,
+	TextAlignRight,
+	Trash,
+} from '@phosphor-icons/react';
+import {
+	BodyKind,
+	Horizontal,
+	type IconParam,
+	type MenuConfig,
+	RowKind,
+	SortAxis,
+	SourceKind,
+	Vertical,
+	defineMenu,
+} from '@react-fancy-menus/core';
+import { aggregatesFor } from '../engine/aggregate';
+import { arrayMove } from '../engine/columns';
+import { conditionsFor } from '../engine/filter';
+import { canGroupBy } from '../engine/group';
+import { uid } from '../engine/view';
+import { propertyIcon } from '../runtime/icons';
+import { storeOf } from '../runtime/store';
+import { AggregateKind, Align, EmptyPlacement, GridMenu, PropertyKind, SortDirection } from '../types/enums';
+import { type ActionItem, type GridMenuData, MENU_GROUP, actionMenu, divider, focusGridOf, section } from './shared';
+
+const icon = (component: unknown, size = 14): IconParam => ({ icon: component as IconParam['icon'], size });
+
+// ── Column header menu ──────────────────────────────────────────────────
+
+interface PropertyData extends GridMenuData {
+	key: string;
+}
+
+export const propertyEditMenu = actionMenu<PropertyData>(
+	GridMenu.PropertyEdit,
+	({ grid, key }) => {
+		const store = storeOf(grid);
+		const { features } = store;
+		const property = grid.getProperty(key);
+		const column = store.layout.columns.find((c) => c.key === key);
+		if (!property || !column) return [];
+		const view = grid.view;
+		const t = grid.t;
+		const items: ActionItem[] = [];
+		const sort = view.sorts.find((s) => s.key === key);
+
+		if (features.sorting.enabled && property.sort !== false) {
+			const setSort = (direction: SortDirection) => {
+				const rule = { id: sort?.id ?? uid('sort'), key, direction, empty: sort?.empty ?? EmptyPlacement.End };
+				const others = features.sorting.multi ? view.sorts.filter((s) => s.key !== key) : [];
+				grid.setSorts(sort?.direction === direction ? others : [...others, rule]);
+			};
+			items.push(
+				{
+					id: 'asc',
+					name: t('sortAsc'),
+					icon: icon(ArrowUp),
+					checked: sort?.direction === SortDirection.Asc,
+					run: () => setSort(SortDirection.Asc),
+				},
+				{
+					id: 'desc',
+					name: t('sortDesc'),
+					icon: icon(ArrowDown),
+					checked: sort?.direction === SortDirection.Desc,
+					run: () => setSort(SortDirection.Desc),
+				}
+			);
+		}
+		const conditions = conditionsFor(property);
+		if (features.filtering.enabled && conditions.length) {
+			items.push({
+				id: 'filter',
+				name: t('filterBy'),
+				icon: icon(Funnel),
+				run: (g) => {
+					const rule = { id: uid('rule'), key, condition: conditions[0]! };
+					g.setFilter({ ...g.view.filter, rules: [...g.view.filter.rules, rule] });
+					g.openMenu(GridMenu.FilterValue, store.headElement(key), { ruleId: rule.id });
+				},
+			});
+		}
+		if (grid.canGroup && canGroupBy(property, features.grouping.allowedKinds)) {
+			const grouped = view.groupBy?.key === key;
+			items.push({
+				id: 'group',
+				name: t('groupBy'),
+				icon: icon(Rows),
+				checked: grouped,
+				run: (g) => g.setGroupBy(grouped ? undefined : key),
+			});
+		}
+		if (store.canAggregate && aggregatesFor(property).length) {
+			items.push({
+				id: 'calculate',
+				name: t('calculate'),
+				icon: icon(Calculator),
+				caption: column.view.aggregate ? t(`aggregate.${column.view.aggregate}`) : undefined,
+				run: (g) => g.openMenu(GridMenu.Aggregate, store.headElement(key), { key }),
+			});
+		}
+
+		const layout: ActionItem[] = [];
+		const current =
+			column.view.align ?? property.align ?? (property.kind === PropertyKind.Number ? Align.Right : Align.Left);
+		const alignIcons = {
+			[Align.Left]: TextAlignLeft,
+			[Align.Center]: TextAlignCenter,
+			[Align.Right]: TextAlignRight,
+		};
+		for (const align of [Align.Left, Align.Center, Align.Right]) {
+			layout.push({
+				id: `align-${align}`,
+				name: `${t('align')}: ${t(`align.${align}`).toLowerCase()}`,
+				icon: icon(alignIcons[align]),
+				checked: current === align,
+				run: (g) => g.updateColumn(key, { align }),
+			});
+		}
+		if (features.frozen.userConfigurable) {
+			const upTo = column.index + 1;
+			if (view.frozenCount === upTo) {
+				layout.push({
+					id: 'unfreeze',
+					name: t('unfreeze'),
+					icon: icon(ArrowLineLeft),
+					run: (g) => g.setFrozenCount(0),
+				});
+			} else if (upTo <= features.frozen.max) {
+				layout.push({
+					id: 'freeze',
+					name: t('freezeUpTo'),
+					icon: icon(ArrowLineLeft),
+					run: (g) => g.setFrozenCount(upTo),
+				});
+			}
+		}
+		if (features.columnVisibility && !property.primary) {
+			layout.push({
+				id: 'hide',
+				name: t('hide'),
+				icon: icon(EyeSlash),
+				run: (g) => g.updateColumn(key, { visible: false }),
+			});
+		}
+		if (items.length && layout.length) items.push(divider('d1'));
+		return [...items, ...layout];
+	},
+	{ width: 248 }
+);
+
+// ── Aggregate picker ────────────────────────────────────────────────────
+
+export const aggregateMenu = actionMenu<PropertyData>(
+	GridMenu.Aggregate,
+	({ grid, key }) => {
+		const property = grid.getProperty(key);
+		if (!property) return [];
+		const current = grid.view.properties.find((p) => p.key === key)?.aggregate ?? AggregateKind.None;
+		return [AggregateKind.None, ...aggregatesFor(property)].map((kind) => ({
+			id: kind,
+			name: grid.t(`aggregate.${kind}`),
+			checked: current === kind,
+			run: (g) => {
+				g.setAggregate(key, kind);
+				g.closeMenus();
+			},
+		}));
+	},
+	{ width: 200 }
+);
+
+// ── Group picker ────────────────────────────────────────────────────────
+
+export const groupMenu = actionMenu<GridMenuData>(GridMenu.Group, ({ grid }) => {
+	const store = storeOf(grid);
+	const current = grid.view.groupBy?.key;
+	const options = grid.properties.filter((p) => canGroupBy(p, store.features.grouping.allowedKinds));
+	return [
+		{ id: '__none__', name: grid.t('groupNone'), checked: !current, run: (g) => g.setGroupBy(undefined) },
+		...(options.length ? [divider('d')] : []),
+		...options.map(
+			(p): ActionItem => ({
+				id: p.key,
+				name: p.name,
+				icon: propertyIcon(p),
+				checked: current === p.key,
+				run: (g) => g.setGroupBy(p.key),
+			})
+		),
+	];
+});
+
+// ── Row context menu ────────────────────────────────────────────────────
+
+interface RowData extends GridMenuData {
+	recordId: string;
+}
+
+export const rowContextMenu = actionMenu<RowData>(
+	GridMenu.RowContext,
+	({ grid, recordId }) => {
+		const ids = grid.selection.includes(recordId) ? grid.selection : [recordId];
+		const items: ActionItem[] = [];
+		if (grid.config.lifecycle?.onRecordOpen && ids.length === 1) {
+			items.push({
+				id: 'open',
+				name: grid.t('open'),
+				icon: icon(ArrowSquareOut),
+				run: (g) => g.openRecord(recordId),
+			});
+		}
+		if (grid.canRemove) {
+			if (items.length) items.push(divider('d'));
+			items.push({
+				id: 'delete',
+				name: ids.length > 1 ? `${grid.t('delete')} (${ids.length})` : grid.t('delete'),
+				icon: icon(Trash),
+				danger: true,
+				run: (g) => g.removeRecords(ids),
+			});
+		}
+		return items.length ? items : [section('empty', grid.t('empty'))];
+	},
+	{ width: 200 }
+);
+
+// ── Property list: show / hide / reorder ────────────────────────────────
+
+interface PropertyItem {
+	id: string;
+	name: string;
+	visible: boolean;
+	primary: boolean;
+	icon: IconParam;
+}
+
+export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = defineMenu<
+	GridMenuData,
+	any,
+	PropertyItem
+>({
+	id: GridMenu.PropertyList,
+	group: MENU_GROUP,
+	position: { vertical: Vertical.Bottom, horizontal: Horizontal.Right, width: 280, offsetY: 4, maxHeight: 420 },
+	chrome: { title: (ctx) => (ctx.data as GridMenuData).grid.t('properties') },
+	body: {
+		kind: BodyKind.List,
+		source: {
+			kind: SourceKind.Prop,
+			getItems: ({ grid }) =>
+				grid.view.properties.flatMap((vp): PropertyItem[] => {
+					const property = grid.getProperty(vp.key);
+					if (!property || property.hidden) return [];
+					return [
+						{
+							id: vp.key,
+							name: property.name,
+							visible: vp.visible,
+							primary: !!property.primary,
+							icon: propertyIcon(property),
+						},
+					];
+				}),
+		},
+		rows: [
+			{
+				kind: RowKind.Switch,
+				match: (it) => it.primary,
+				name: (it) => it.name,
+				icon: (it) => it.icon,
+				switchValue: () => true,
+				readonly: true,
+				onSwitch: () => {},
+			},
+			{
+				kind: RowKind.Sortable,
+				inner: {
+					kind: RowKind.Switch,
+					name: (it) => it.name,
+					icon: (it) => it.icon,
+					switchValue: (it) => it.visible,
+					onSwitch: (it, value, ctx) =>
+						(ctx.data as GridMenuData).grid.updateColumn(it.id, { visible: value }),
+				},
+				onReorder: () => {},
+			},
+		],
+		sortable: {
+			axis: SortAxis.Y,
+			isDraggable: (it) => !it.primary,
+			onReorder: (oldIndex, newIndex, ctx) => {
+				const grid = (ctx.data as GridMenuData).grid;
+				// Indices are positions in the menu, which lists every non-hidden property in view order.
+				const listed = grid.view.properties.filter((vp) => {
+					const p = grid.getProperty(vp.key);
+					return p && !p.hidden;
+				});
+				const moved = arrayMove(listed, oldIndex, newIndex);
+				const rest = grid.view.properties.filter((vp) => !listed.includes(vp));
+				grid.updateView({ properties: [...moved, ...rest] });
+			},
+		},
+	},
+	lifecycle: { onClose: (ctx) => focusGridOf(ctx.data as GridMenuData) },
+});
