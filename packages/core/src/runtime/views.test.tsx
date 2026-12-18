@@ -2,10 +2,21 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tasks } from '../engine/fixtures';
 import { byText, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
-import { CardSize, ChartKind, DateBucket, GridMenu, RowOpenTrigger, SourceKind, ViewKind } from '../types/enums';
+import {
+	CalendarRange,
+	CardSize,
+	ChartKind,
+	DateBucket,
+	GridMenu,
+	PropertyKind,
+	RowOpenTrigger,
+	SourceKind,
+	ViewKind,
+} from '../types/enums';
 import type { ChartState, ViewInit } from '../types/view';
 import type { ChartData } from '../types/viz';
 import { BoardView } from './board-view';
+import { CalendarView } from './calendar-view';
 import { ChartView } from './chart-view';
 import { GalleryView } from './gallery-view';
 import { GraphView } from './graph-view';
@@ -37,6 +48,7 @@ describe('view kinds in the store', () => {
 			ViewKind.Gallery,
 			ViewKind.Chart,
 			ViewKind.Graph,
+			ViewKind.Calendar,
 		]);
 		store.setViewKind(ViewKind.Board);
 		expect(store.view).toMatchObject({ kind: ViewKind.Board, groupBy: { key: 'status' } });
@@ -383,6 +395,98 @@ describe('BoardView lanes', () => {
 		// Lanes belong to the board.
 		act(() => store.setViewKind(ViewKind.Grid));
 		expect(store.lanes).toBeNull();
+	});
+});
+
+describe('CalendarView', () => {
+	const at = (s: string) => new Date(`${s}T00:00:00`);
+	const calendar = (range = CalendarRange.Month, overrides: Overrides = {}) => {
+		const views = {
+			...overrides?.views,
+			initial: [{ id: 'v', name: 'Cal', kind: ViewKind.Calendar, calendar: { range } }],
+		};
+		const made = mount({ kind: ViewKind.Calendar, calendar: { range } }, <CalendarView />, { ...overrides, views });
+		act(() => made.store.setCalendarAnchor(at('2026-03-10')));
+		return made;
+	};
+	const bars = (root: ParentNode) => texts(root, '.fg-calendar-bar');
+
+	it('asks the source only for the records its days show, and draws them on their days', () => {
+		const { el, store } = calendar();
+		expect(el.querySelector('.fg-calendar-title')!.textContent).toBe('March 2026');
+		// February 23 to April 5: the record due on New Year's Eve and the undated one stay out.
+		expect(store.records.map((r) => r.id).sort()).toEqual(['a', 'b', 'd', 'e']);
+		expect(el.querySelectorAll('.fg-calendar-row')).toHaveLength(6);
+		const day = (s: string) => el.querySelector<HTMLElement>(`.fg-calendar-day[data-day="${at(s).getTime()}"]`)!;
+		expect(day('2026-03-01').dataset.outside).toBeUndefined();
+		expect(day('2026-02-23').dataset.outside).toBe('true');
+		expect(bars(el).sort()).toEqual(['Design grid', 'Fix login', 'Item 10', 'api cleanup']);
+
+		act(() => store.stepCalendar(1));
+		expect(el.querySelector('.fg-calendar-title')!.textContent).toBe('April 2026');
+		expect(store.records.map((r) => r.id)).toEqual(['e']);
+	});
+
+	it('stacks a few bars a day and lists the rest under "+N more"', () => {
+		const { el, store, openMenu } = calendar(CalendarRange.Month, { chrome: { metrics: { calendarMaxBars: 1 } } });
+		const tenth = el.querySelector<HTMLElement>(`.fg-calendar-day[data-day="${at('2026-03-10').getTime()}"]`)!;
+		expect(tenth.querySelector('.fg-calendar-more')!.textContent).toBe('+1 more');
+		click(tenth.querySelector('.fg-calendar-more'));
+		expect(openMenu.mock.calls[0]![0]).toBe(GridMenu.CalendarDay);
+		expect(openMenu.mock.calls[0]![2].day).toBe(at('2026-03-10').getTime());
+		expect(store.recordsOnDay(at('2026-03-10')).map((r) => r.id)).toEqual(['a', 'd']);
+	});
+
+	it('moves a record by days, keeping its time, and creates on a day', async () => {
+		const { el, store } = calendar();
+		act(() => store.moveOnCalendar('a', 2));
+		const due = new Date(store.getRecord('a')!.due!);
+		expect([due.getDate(), due.getHours()]).toEqual([12, 9]);
+
+		const fifteenth = el.querySelector(`.fg-calendar-day[data-day="${at('2026-03-15').getTime()}"]`)!;
+		click(fifteenth.querySelector('.fg-calendar-add'));
+		await act(async () => {});
+		const created = store.records.find((r) => !'abcdef'.includes(r.id))!;
+		expect(new Date(created.due!).getTime()).toBe(at('2026-03-15').getTime());
+	});
+
+	it('opens a record from its bar when something opens records, else selects it', () => {
+		const onRecordOpen = vi.fn();
+		const { el } = calendar(CalendarRange.Week, { lifecycle: { onRecordOpen } });
+		expect(el.querySelector('.fg-calendar-weekdays')!.textContent).toContain('Mon9');
+		click(byText(el, '.fg-calendar-bar', 'Fix login'));
+		expect(onRecordOpen.mock.calls[0]![0].id).toBe('a');
+		cleanup();
+		const plain = calendar(CalendarRange.Week);
+		click(byText(plain.el, '.fg-calendar-bar', 'Design grid'));
+		expect(plain.store.getState().selection).toEqual(['b']);
+	});
+
+	it('lists the coming days in the agenda, and the year by month', () => {
+		const { el, store } = calendar(CalendarRange.Agenda, { views: { calendar: { agendaDays: 5 } } } as Overrides);
+		expect(texts(el, '.fg-calendar-agenda-day').length).toBe(2);
+		expect(texts(el, '.fg-calendar-agenda-item .fg-text')).toEqual(['Fix login', 'api cleanup', 'Design grid']);
+		// Records with a clock time show it, in the date property's locale.
+		expect(el.querySelectorAll('.fg-calendar-agenda-item .fg-calendar-time')).toHaveLength(3);
+		act(() => store.setCalendar({ range: CalendarRange.Year }));
+		expect(el.querySelectorAll('.fg-calendar-mini')).toHaveLength(12);
+		const busy = el.querySelector<HTMLElement>(`.fg-calendar-mini-day[data-count="2"]`)!;
+		click(busy);
+		expect(store.calendar.range).toBe(CalendarRange.Day);
+		expect(new Date(store.getState().calendarAnchor).getDate()).toBe(10);
+	});
+
+	it('offers only the configured ranges, and explains a missing date property', () => {
+		const { el } = calendar(CalendarRange.Month, {
+			views: { calendar: { ranges: [CalendarRange.Month, CalendarRange.Agenda] } },
+		} as Overrides);
+		expect(texts(el, '.fg-segmented button')).toEqual(['Month', 'Agenda']);
+		cleanup();
+		const none = mount({ kind: ViewKind.Calendar }, <CalendarView />, {
+			properties: [{ key: 'name', kind: PropertyKind.Text, name: 'Name', primary: true }],
+		} as Overrides);
+		expect(none.el.querySelector('.fg-empty')!.textContent).toBe('A calendar needs a date property.');
+		expect(none.store.viewKinds).not.toContain(ViewKind.Calendar);
 	});
 });
 

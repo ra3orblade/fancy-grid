@@ -84,6 +84,7 @@ export const DEFAULT_ICONS: Record<GridIcon, IconComponent> = {
 	[GridIcon.ViewGallery]: icon(SquaresFour),
 	[GridIcon.ViewChart]: icon(ChartBar),
 	[GridIcon.ViewGraph]: icon(Graph),
+	[GridIcon.ViewCalendar]: icon(CalendarBlank),
 	[GridIcon.ViewCustom]: icon(Table),
 	[GridIcon.Search]: icon(MagnifyingGlass),
 	[GridIcon.Filter]: icon(Funnel),
@@ -147,6 +148,7 @@ export const VIEW_ICONS: Record<ViewKind, GridIcon> = {
 	[ViewKind.Gallery]: GridIcon.ViewGallery,
 	[ViewKind.Chart]: GridIcon.ViewChart,
 	[ViewKind.Graph]: GridIcon.ViewGraph,
+	[ViewKind.Calendar]: GridIcon.ViewCalendar,
 	[ViewKind.Custom]: GridIcon.ViewCustom,
 };
 

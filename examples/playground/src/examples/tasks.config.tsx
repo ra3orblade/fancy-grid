@@ -5,6 +5,7 @@
 
 import {
 	AggregateKind,
+	CalendarRange,
 	ChartKind,
 	DateBucket,
 	FilterCondition,
@@ -61,6 +62,7 @@ export const tasksGrid = defineGrid<Task>({
 			resolve: (ids) => ids.flatMap((id) => (byId.has(id) ? { id, name: byId.get(id)!.name } : [])),
 		},
 		{ key: 'points', kind: PropertyKind.Number, name: 'Points' },
+		{ key: 'start', kind: PropertyKind.Date, name: 'Start', defaultHidden: true },
 		{ key: 'due', kind: PropertyKind.Date, name: 'Due' },
 		{ key: 'done', kind: PropertyKind.Checkbox, name: 'Done' },
 		{ key: 'url', kind: PropertyKind.Url, name: 'Link' },
@@ -168,6 +170,13 @@ export const tasksGrid = defineGrid<Task>({
 				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
 			},
 			{
+				// Records on their days, as bars from Start to Due.
+				id: 'calendar',
+				name: 'Calendar',
+				kind: ViewKind.Calendar,
+				calendar: { dateKey: 'start', endKey: 'due', range: CalendarRange.Month },
+			},
+			{
 				// Rules that compare with now and with a value the host supplies (filterContext).
 				id: 'mine',
 				name: 'Mine, overdue',
@@ -188,7 +197,7 @@ export const tasksGrid = defineGrid<Task>({
 				},
 			},
 		],
-		storage: { key: 'playground.tasks.views.v7' },
+		storage: { key: 'playground.tasks.views.v8' },
 		// A computed cover, offered in the gallery settings beside the file property.
 		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.

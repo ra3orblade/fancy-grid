@@ -616,6 +616,83 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Calendar (ViewKind.Calendar) ───────────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Calendar')?.click()
+	);
+	await page.waitForSelector('.fg-calendar-month');
+	await sleep(300);
+	// The sample data sits around December 2026.
+	const shots = process.env.SHOTS ?? '/tmp';
+	await page.screenshot({ path: `${shots}/calendar-month.png` });
+	expect(
+		'calendar: a month of six weeks',
+		await page.$$eval('.fg-calendar-month .fg-calendar-row', (l) => l.length),
+		6
+	);
+	expect('calendar: records draw as bars', await page.$$eval('.fg-calendar-bar', (l) => l.length), (n) => n > 10);
+	expect(
+		'calendar: busy days list the rest under "+N more"',
+		await page.$$eval('.fg-calendar-more', (l) => l.length),
+		(n) => n > 0
+	);
+
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-segmented button')].find((b) => b.textContent === 'Week')?.click()
+	);
+	await sleep(300);
+	await page.screenshot({ path: `${shots}/calendar-week.png` });
+	expect(
+		'calendar: a week is one row of seven days',
+		await page.$$eval('.fg-calendar-days .fg-calendar-day', (l) => l.length),
+		7
+	);
+
+	// Drag a one-day bar two days to the right (a week shows every bar).
+	const pick = await page.evaluate(() => {
+		const bar = [...document.querySelectorAll('.fg-calendar-bar')].find((b) => {
+			const r = b.getBoundingClientRect();
+			return r.width < 200 && r.left > 50 && r.left < window.innerWidth - 450;
+		});
+		const r = bar.getBoundingClientRect();
+		return { id: bar.dataset.record, x: r.left + 20, y: r.top + r.height / 2, width: r.width };
+	});
+	const day = (x, y) =>
+		page.evaluate(({ x, y }) => Number(document.elementsFromPoint(x, y).find((e) => e.dataset?.day).dataset.day), {
+			x,
+			y,
+		});
+	const before = await day(pick.x, pick.y);
+	const cell = await page.$eval('.fg-calendar-day', (el) => el.getBoundingClientRect().width);
+	await page.mouse.move(pick.x, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(pick.x + cell, pick.y, { steps: 4 });
+	await page.mouse.move(pick.x + cell * 2, pick.y, { steps: 4 });
+	expect(
+		'calendar: the target day is marked',
+		await page.$$eval('.fg-calendar-day[data-drop-target]', (l) => l.length),
+		1
+	);
+	await page.mouse.up();
+	await sleep(300);
+	const moved = await page.$eval(`.fg-calendar-bar[data-record="${pick.id}"]`, (b) => {
+		const r = b.getBoundingClientRect();
+		return { x: r.left + 20, y: r.top + r.height / 2 };
+	});
+	const after = await day(moved.x, moved.y);
+	expect('calendar: dragging a bar moves it two days', Math.round((after - before) / 86_400_000), 2);
+
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-segmented button')].find((b) => b.textContent === 'Year')?.click()
+	);
+	await sleep(300);
+	await page.screenshot({ path: `${shots}/calendar-year.png` });
+	expect('calendar: a year is twelve months', await page.$$eval('.fg-calendar-mini', (l) => l.length), 12);
+	await page.close();
+}
+
 // ── Board lanes (GroupByState.laneKey) ────────────────────────────────
 {
 	const page = await open('tasks');

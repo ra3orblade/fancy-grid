@@ -140,6 +140,30 @@ Groups of your own come from `group.getGroupId`; `getLabel` names them and `comp
 
 A remote source receives the span as `GridQuery.dateBucket`. Relative span names are locale keys (`relativeSpan.today`, …).
 
+## Calendar
+
+```ts
+views: {
+	calendar: { agendaDays: 14, ranges: [CalendarRange.Week, CalendarRange.Month, CalendarRange.Agenda] },
+	initial: [{ id: 'cal', name: 'Calendar', kind: ViewKind.Calendar, calendar: { dateKey: 'start', endKey: 'due' } }],
+}
+```
+
+`ViewKind.Calendar` places each record on its `dateKey` day. With an `endKey`, a record draws as a bar from its start to its end. `CalendarState.range` is one of:
+- `Day`, `Week` and `Month`: rows of days with bars. A month cell stacks `chrome.metrics.calendarMaxBars` bars and lists the rest under "+N more" (`GridMenu.CalendarDay`).
+- `Year`: twelve small months, shaded by how busy each day is.
+- `Agenda`: the next `agendaDays` as a virtualised list.
+
+The grid asks the source only for the records the shown days can hold. It adds date rules to the query, so a remote source can filter by them. Moving to other days reloads, and a paged source shows "Load more" as the chart does.
+
+Interactions:
+- **Moving:** dragging a bar to another day moves the record's date, and its end with it, so the span keeps its length. The time of day and the stored format are kept; a `YYYY-MM-DD` string stays one. It needs both properties editable.
+- **Creating:** the "+" of a day makes a record on it.
+- **Clicking:** a click opens the record when something opens records (`onRecordOpen`, `currentRecordId`), and selects it otherwise.
+- **Context menu:** right-click is the record menu.
+
+The view settings pick the date, the end and the first weekday (`weekStart`). Unset, the week starts where the date property's `weekStart` says, else on Monday. `views.calendar.render` draws a record's bar and agenda entry. Colours and sizes come from `--fg-calendar-*` tokens and the two metrics.
+
 ## Board swimlanes
 
 ```ts

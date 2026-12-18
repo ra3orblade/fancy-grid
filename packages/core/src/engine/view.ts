@@ -6,6 +6,7 @@
 import type { ColumnWidthMetrics } from '../types/chrome';
 import {
 	AggregateKind,
+	CalendarRange,
 	CardAspect,
 	CardCover,
 	CardSize,
@@ -19,6 +20,7 @@ import {
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type {
+	CalendarState,
 	ChartState,
 	CustomViewConfig,
 	FilterGroup,
@@ -139,6 +141,25 @@ export function normalizeGraph(init: Partial<GraphState> | undefined, properties
 	};
 }
 
+/** Date properties a calendar can place records by. */
+export function calendarProperties(properties: PropertySpec[]): PropertySpec[] {
+	return properties.filter((p) => p.kind === PropertyKind.Date && isOffered(p));
+}
+
+/** Calendar options with defaults filled in and removed properties dropped. */
+export function normalizeCalendar(init: Partial<CalendarState> | undefined, properties: PropertySpec[]): CalendarState {
+	const dates = calendarProperties(properties);
+	const has = (key: string | undefined) => !!key && dates.some((p) => p.key === key);
+	const dateKey = has(init?.dateKey) ? init!.dateKey : dates[0]?.key;
+	const weekStart = init?.weekStart;
+	return {
+		dateKey,
+		endKey: has(init?.endKey) && init!.endKey !== dateKey ? init!.endKey : undefined,
+		range: pick(Object.values(CalendarRange), init?.range, CalendarRange.Month),
+		weekStart: Number.isInteger(weekStart) && weekStart! >= 0 && weekStart! <= 6 ? weekStart : undefined,
+	};
+}
+
 export function normalizeView(init: ViewInit, properties: PropertySpec[], options: NormalizeOptions = {}): ViewState {
 	const keys = new Set(properties.filter(isOffered).map((p) => p.key));
 	const frozenMax = options.frozenMax ?? Number.POSITIVE_INFINITY;
@@ -179,6 +200,7 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 		},
 		chart: normalizeChart(init.chart, properties),
 		graph: normalizeGraph(init.graph, properties),
+		calendar: normalizeCalendar(init.calendar, properties),
 	};
 }
 

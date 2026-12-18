@@ -24,6 +24,8 @@ export const DEFAULT_METRICS: GridMetrics = {
 	fallbackHeight: 480,
 	detailHeight: 120,
 	indentWidth: 20,
+	calendarBarHeight: 24,
+	calendarMaxBars: 3,
 };
 
 export function resolveMetrics(init: MetricsInit = {}): GridMetrics {

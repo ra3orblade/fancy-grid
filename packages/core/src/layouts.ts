@@ -5,6 +5,7 @@
  */
 export { ALL_LAYOUTS } from './runtime/full';
 export { BoardView } from './runtime/board-view';
+export { CalendarView } from './runtime/calendar-view';
 export { ChartView } from './runtime/chart-view';
 export { GalleryView } from './runtime/gallery-view';
 export { GridView } from './runtime/grid-view';

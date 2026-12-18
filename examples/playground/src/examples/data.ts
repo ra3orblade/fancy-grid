@@ -10,6 +10,8 @@ export interface Task {
 	blockedBy: string[];
 	points: number | null;
 	due: string | null;
+	/** When work begins: the due day or a few days before it. */
+	start: string | null;
 	done: boolean;
 	url: string;
 	notes: string;
@@ -86,6 +88,7 @@ export function makeTasks(count: number, seed = 7): Task[] {
 			blockedBy: [],
 			points: rand() < 0.1 ? null : pick([1, 2, 3, 5, 8, 13]),
 			due: rand() < 0.15 ? null : new Date(base + Math.floor(rand() * 60 - 20) * 86_400_000).toISOString(),
+			start: null,
 			done: status === 'done',
 			url: rand() < 0.5 ? `example.com/t/${i + 1}` : '',
 			notes:
@@ -110,6 +113,11 @@ export function makeTasks(count: number, seed = 7): Task[] {
 		if (i === 0 || rand() > 0.5) continue;
 		const near = list[Math.max(0, i - 1 - Math.floor(rand() * 12))]!;
 		task.blockedBy = rand() < 0.2 && i > 20 ? [near.id, list[Math.floor(rand() * i)]!.id] : [near.id];
+	}
+	// Start dates, for spans on the calendar and timeline. Drawn last, for the same reason.
+	for (const task of list) {
+		const lead = rand() < 0.6 ? 0 : 1 + Math.floor(rand() * 4);
+		task.start = task.due ? new Date(new Date(task.due).getTime() - lead * 86_400_000).toISOString() : null;
 	}
 	return list;
 }

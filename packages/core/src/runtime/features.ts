@@ -83,6 +83,7 @@ export const DEFAULT_VIEW_KINDS = [
 	ViewKind.Gallery,
 	ViewKind.Chart,
 	ViewKind.Graph,
+	ViewKind.Calendar,
 	ViewKind.Custom,
 ];
 

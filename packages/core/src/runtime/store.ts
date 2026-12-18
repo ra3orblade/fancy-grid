@@ -7,6 +7,16 @@
 import { LocalStorageAdapter } from '@react-fancy-menus/core/runtime';
 import type { StorageAdapter } from '@react-fancy-menus/core/types';
 import { aggregate } from '../engine/aggregate';
+import {
+	type CalendarWindow,
+	type DaySpan,
+	calendarWindow,
+	dayValue,
+	daysBetween,
+	shiftDateValue,
+	spanOf,
+	stepAnchor,
+} from '../engine/calendar';
 import { chartCategoryProperties } from '../engine/chart';
 import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } from '../engine/columns';
 import {
@@ -32,16 +42,27 @@ import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, 
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
 import { moveIds, nextHeaderSort } from '../engine/sort';
-import { getValue, setValue } from '../engine/values';
-import { type CustomViewEntry, customViewOf, customViews, normalizeView, normalizeViews, uid } from '../engine/view';
+import { formatValue, getValue, isEmptyValue, setValue } from '../engine/values';
+import {
+	type CustomViewEntry,
+	calendarProperties,
+	customViewOf,
+	customViews,
+	normalizeCalendar,
+	normalizeView,
+	normalizeViews,
+	uid,
+} from '../engine/view';
 import type { ColumnWidthMetrics, GridMetrics } from '../types/chrome';
 import type { AnalyticsEvent, CellAddress, CellRange, GridCtx } from '../types/context';
 import {
 	AggregateKind,
 	AnalyticsEventKind,
+	CalendarRange,
 	EditorKind,
 	EmptyPlacement,
 	FilterCondition,
+	FilterOperator,
 	GridHeight,
 	GridMenu,
 	HeaderClick,
@@ -58,6 +79,7 @@ import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
 import type {
+	CalendarState,
 	ExpansionConfig,
 	FilterGroup,
 	GroupByState,
@@ -100,6 +122,8 @@ export interface GridState<TRecord = any> {
 	currentRecordId: string | null;
 	/** Column whose header is being renamed. */
 	renamingColumn: string | null;
+	/** A day the calendar layout shows (its range is drawn around it). */
+	calendarAnchor: number;
 	activeCell: CellAddress | null;
 	range: CellRange | null;
 	editing: EditingState | null;
@@ -211,6 +235,7 @@ export class GridStore<TRecord = any> {
 			error: null,
 			selection: [],
 			currentRecordId: null,
+			calendarAnchor: Date.now(),
 			renamingColumn: null,
 			activeCell: null,
 			range: null,
@@ -784,9 +809,9 @@ export class GridStore<TRecord = any> {
 		}
 	}
 
-	/** Charts and graphs draw every record at once: they ignore grouping. */
+	/** Charts, graphs and calendars draw every record at once: they ignore grouping. */
 	isFlat(view: ViewState = this.view): boolean {
-		return view.kind === ViewKind.Chart || view.kind === ViewKind.Graph;
+		return view.kind === ViewKind.Chart || view.kind === ViewKind.Graph || view.kind === ViewKind.Calendar;
 	}
 
 	/** True while some records of the view are not loaded yet (remote and paged store sources). */
@@ -807,7 +832,13 @@ export class GridStore<TRecord = any> {
 			a.sorts !== b.sorts ||
 			a.groupBy?.key !== b.groupBy?.key ||
 			a.groupBy?.dateBucket !== b.groupBy?.dateBucket ||
-			a.manualOrder !== b.manualOrder
+			a.manualOrder !== b.manualOrder ||
+			(b.kind === ViewKind.Calendar &&
+				(a.kind !== b.kind ||
+					a.calendar?.dateKey !== b.calendar?.dateKey ||
+					a.calendar?.endKey !== b.calendar?.endKey ||
+					a.calendar?.range !== b.calendar?.range ||
+					a.calendar?.weekStart !== b.calendar?.weekStart))
 		);
 	}
 
@@ -864,6 +895,7 @@ export class GridStore<TRecord = any> {
 			if (kind === ViewKind.Custom) return this.customViews.length > 0;
 			if (kind === ViewKind.Chart) return chartCategoryProperties(this.config.properties).length > 0;
 			if (kind === ViewKind.Graph) return graphLinkProperties(this.config.properties).length > 0;
+			if (kind === ViewKind.Calendar) return calendarProperties(this.config.properties).length > 0;
 			return true;
 		});
 	}
@@ -1093,8 +1125,9 @@ export class GridStore<TRecord = any> {
 	private baseQuery(): GridQuery {
 		const view = this.view;
 		const grouped = this.canGroup && !this.isFlat(view) && view.groupBy && this.propMap.has(view.groupBy.key);
+		const filter = this.features.filtering.enabled ? this.resolvedFilter : { ...view.filter, rules: [] };
 		return {
-			filter: this.features.filtering.enabled ? this.resolvedFilter : { ...view.filter, rules: [] },
+			filter: this.calendarFilter(filter),
 			sorts: this.features.sorting.enabled ? view.sorts : [],
 			search: this.features.search.enabled ? this.state.search : '',
 			groupBy: grouped ? view.groupBy!.key : undefined,
@@ -1104,6 +1137,166 @@ export class GridStore<TRecord = any> {
 			limit: this.adapter.pageSize,
 		};
 	}
+
+	/** A calendar asks only for the records its days show: those starting before its end and ending in it or later. */
+	private calendarFilter(filter: FilterGroup): FilterGroup {
+		const date = this.calendarDateProperty;
+		if (this.view.kind !== ViewKind.Calendar || !date) return filter;
+		const { from, to } = this.calendarWindow;
+		const end = this.calendarEndProperty;
+		const rule = (key: string, condition: FilterCondition, day: Date) => ({
+			id: `fg-calendar-${key}-${condition}`,
+			key,
+			condition,
+			value: dayValue(day),
+		});
+		const startsBefore = rule(date.key, FilterCondition.Less, to);
+		const reaches = rule(date.key, FilterCondition.GreaterOrEqual, from);
+		return {
+			id: 'fg-calendar',
+			operator: FilterOperator.And,
+			rules: [
+				...(filter.rules.length ? [filter] : []),
+				startsBefore,
+				end
+					? {
+							id: 'fg-calendar-reach',
+							operator: FilterOperator.Or,
+							rules: [reaches, rule(end.key, FilterCondition.GreaterOrEqual, from)],
+						}
+					: reaches,
+			],
+		};
+	}
+
+	// ── Calendar ────────────────────────────────────────────────────────
+
+	/** The view's calendar options, defaults filled in. */
+	get calendar(): CalendarState {
+		return this.view.calendar ?? normalizeCalendar(undefined, this.config.properties);
+	}
+
+	get calendarDateProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.calendar.dateKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	get calendarEndProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.calendar.endKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** 0 = Sunday … 6 = Saturday: the view's choice, else the date property's, else Monday. */
+	get calendarWeekStart(): number {
+		const date = this.calendarDateProperty as (PropertySpec & { weekStart?: number }) | undefined;
+		return this.calendar.weekStart ?? date?.weekStart ?? 1;
+	}
+
+	/** Locale the calendar writes dates in: the date property's, like its cells. */
+	get calendarLocale(): string | undefined {
+		return (this.calendarDateProperty as { locale?: string } | undefined)?.locale;
+	}
+
+	/** Ranges the header offers (`views.calendar.ranges`). */
+	get calendarRanges(): CalendarRange[] {
+		return this.config.views?.calendar?.ranges ?? Object.values(CalendarRange);
+	}
+
+	get agendaDays(): number {
+		return Math.max(1, this.config.views?.calendar?.agendaDays ?? 30);
+	}
+
+	private windowMemo = memo(
+		(range: CalendarRange, anchor: number, weekStart: number, agendaDays: number): CalendarWindow =>
+			calendarWindow(range, new Date(anchor), weekStart, agendaDays)
+	);
+
+	/** The days the calendar shows. */
+	get calendarWindow(): CalendarWindow {
+		return this.windowMemo(this.calendar.range, this.state.calendarAnchor, this.calendarWeekStart, this.agendaDays);
+	}
+
+	private spansMemo = memo(
+		(
+			records: TRecord[],
+			date: PropertySpec<TRecord> | undefined,
+			end: PropertySpec<TRecord> | undefined
+		): Array<{ item: TRecord; span: DaySpan }> =>
+			date
+				? records.flatMap((record) => {
+						const span = spanOf(getValue(record, date), end ? getValue(record, end) : undefined);
+						return span ? [{ item: record, span }] : [];
+					})
+				: []
+	);
+
+	/** Loaded records with the days they cover, for the calendar. */
+	get calendarSpans(): Array<{ item: TRecord; span: DaySpan }> {
+		return this.spansMemo(this.records, this.calendarDateProperty, this.calendarEndProperty);
+	}
+
+	/** Records covering a day, in load order. */
+	recordsOnDay = (day: Date): TRecord[] =>
+		this.calendarSpans
+			.filter(({ span }) => daysBetween(span.start, day) >= 0 && daysBetween(day, span.end) >= 0)
+			.map(({ item }) => item);
+
+	/** Show the range around another day. */
+	setCalendarAnchor = (day: Date): void => {
+		if (day.getTime() === this.state.calendarAnchor) return;
+		this.state = { ...this.state, calendarAnchor: day.getTime() };
+		if (this.view.kind === ViewKind.Calendar) this.reload();
+		else this.set({});
+	};
+
+	/** Show the previous (-1) or next (+1) range. */
+	stepCalendar = (step: number): void =>
+		this.setCalendarAnchor(
+			stepAnchor(this.calendar.range, new Date(this.state.calendarAnchor), step, this.agendaDays)
+		);
+
+	setCalendar = (patch: Partial<CalendarState>): void => {
+		this.updateView({ calendar: normalizeCalendar({ ...this.calendar, ...patch }, this.config.properties) });
+	};
+
+	/** The record's start, and its end if the view has one, may change. */
+	canMoveOnCalendar(record: TRecord): boolean {
+		const date = this.calendarDateProperty;
+		const end = this.calendarEndProperty;
+		return !!date && this.canEdit(record, date.key) && (!end || this.canEdit(record, end.key));
+	}
+
+	/** Move a record by whole days, its end with it, so it keeps its length. */
+	moveOnCalendar = (recordId: string, days: number): void => {
+		const record = this.getRecord(recordId);
+		const date = this.calendarDateProperty;
+		if (!record || !date || !days || !this.canMoveOnCalendar(record)) return;
+		const changes: Record<string, unknown> = { [date.key]: shiftDateValue(getValue(record, date), days) };
+		const end = this.calendarEndProperty;
+		if (end) {
+			const value = getValue(record, end);
+			if (!isEmptyValue(value, end)) changes[end.key] = shiftDateValue(value, days);
+		}
+		this.updateRecords([{ id: recordId, changes: changes as Partial<TRecord> }]);
+	};
+
+	/** A new record on a day. */
+	createOnDay = (day: Date): Promise<TRecord | undefined> => {
+		const date = this.calendarDateProperty;
+		return this.createRecord(date ? ({ [date.key]: dayValue(day) } as Partial<TRecord>) : {});
+	};
+
+	/** A click on a record in a layout without cells: open it when something opens records, else select it. */
+	activateRecord = (recordId: string): void => {
+		if (this.canOpen) this.openRecord(recordId);
+		else if (this.features.rowSelection.enabled) this.setSelection([recordId]);
+	};
+
+	/** The record's title, as text. */
+	recordTitle = (record: TRecord): string => {
+		const primary = this.primaryKey ? this.propMap.get(this.primaryKey) : undefined;
+		return primary ? formatValue(getValue(record, primary), primary, record, this.ctx) : '';
+	};
 
 	private arrange(groups: GroupInfo[]): GroupInfo[] {
 		return arrangeGroups(groups, this.view.groupBy, this.features.grouping.showEmpty);

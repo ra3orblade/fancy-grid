@@ -9,6 +9,7 @@ import type { GridCtx } from './context';
 import type {
 	AggregateKind,
 	Align,
+	CalendarRange,
 	CardAspect,
 	CardCover,
 	CardSize,
@@ -128,6 +129,17 @@ export interface ChartState {
 	showEmpty: boolean;
 }
 
+/** Options of the calendar layout. */
+export interface CalendarState {
+	/** Date property a record is placed on. Unset only when there is none. */
+	dateKey?: string;
+	/** Date property where a record ends; it then draws as a bar across its days. Unset: one day. */
+	endKey?: string;
+	range: CalendarRange;
+	/** First day of the week, 0 = Sunday … 6 = Saturday. Unset: the date property's `weekStart`, else Monday. */
+	weekStart?: number;
+}
+
 /** Options of the graph layout. */
 export interface GraphState {
 	/** Properties whose values become links. */
@@ -160,14 +172,16 @@ export interface ViewState {
 	customId?: string;
 	chart?: ChartState;
 	graph?: GraphState;
+	calendar?: CalendarState;
 }
 
 /** Loose shape accepted in `views.initial`; normalised against the properties. */
-export type ViewInit = Partial<Omit<ViewState, 'properties' | 'filter' | 'card' | 'chart' | 'graph'>> & {
+export type ViewInit = Partial<Omit<ViewState, 'properties' | 'filter' | 'card' | 'chart' | 'graph' | 'calendar'>> & {
 	id: string;
 	card?: Partial<CardState>;
 	chart?: Partial<ChartState>;
 	graph?: Partial<GraphState>;
+	calendar?: Partial<CalendarState>;
 	properties?: Array<Partial<ViewProperty> & { key: string }>;
 	filter?: FilterGroup;
 };
@@ -254,6 +268,16 @@ export interface GraphViewConfig {
 	createWorker?: () => Worker;
 }
 
+/** Developer-side options of the calendar layout. */
+export interface CalendarViewConfig<TRecord = any> {
+	/** Days the agenda lists from its first day. Default 30. */
+	agendaDays?: number;
+	/** Ranges offered in the calendar's header. Default every `CalendarRange`; fewer than two hides the switch. */
+	ranges?: CalendarRange[];
+	/** Draws a record's bar or agenda entry instead of its title. */
+	render?: (record: TRecord, ctx: GridCtx<TRecord>) => ReactNode;
+}
+
 export interface ViewsConfig<TRecord = any> {
 	/** List rows drawn by the host. */
 	list?: RecordViewConfig<TRecord>;
@@ -263,6 +287,7 @@ export interface ViewsConfig<TRecord = any> {
 	cards?: CardsViewConfig<TRecord>;
 	chart?: ChartViewConfig<TRecord>;
 	graph?: GraphViewConfig;
+	calendar?: CalendarViewConfig<TRecord>;
 	/**
 	 * Makes `ViewKind.Custom` available: views of that kind render through it.
 	 * Several host layouts: a record keyed by a host id; a view picks one with

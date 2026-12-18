@@ -8,6 +8,7 @@ import { byText, change, cleanup, click, makeStore, press, render, texts, withSt
 import {
 	AggregateKind,
 	Align,
+	CalendarRange,
 	CardAspect,
 	CardCover,
 	CardSize,
@@ -605,6 +606,7 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
 		]);
 		expect(byText(el, '.fg-menu-row span', 'Row height')).toBeDefined();
 
@@ -683,6 +685,7 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
 		]);
 	});
 
@@ -715,6 +718,7 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
 			'Timeline',
 		]);
 	});
@@ -823,5 +827,29 @@ describe('chart and graph settings', () => {
 		change(select(el, 'Colour by'), 'status');
 		click(el.querySelector('[role="switch"][aria-label="Labels"]'));
 		expect(store.view.graph).toMatchObject({ colorKey: 'status', showLabels: false });
+	});
+
+	it('edits a calendar: date, end and the first day of the week', () => {
+		const props = [
+			...properties,
+			{ key: 'start', kind: PropertyKind.Date, name: 'Start', weekStart: 0 },
+		] as typeof properties;
+		const { el, store } = openFor(ViewKind.Calendar, { properties: props });
+		expect(store.view.calendar).toMatchObject({ dateKey: 'due', endKey: undefined, range: CalendarRange.Month });
+		expect(texts(el, 'select[aria-label="End date"] option')).toEqual(['None (one day)', 'Start']);
+		expect(select(el, 'Week starts on')!.value).toBe('1');
+		change(select(el, 'Date'), 'start');
+		// The end cannot be the date itself; the week now starts where Start's does.
+		expect(texts(el, 'select[aria-label="End date"] option')).toEqual(['None (one day)', 'Due']);
+		expect(select(el, 'Week starts on')!.value).toBe('0');
+		change(select(el, 'End date'), 'due');
+		change(select(el, 'Week starts on'), '3');
+		expect(store.view.calendar).toEqual({
+			dateKey: 'start',
+			endKey: 'due',
+			range: CalendarRange.Month,
+			weekStart: 3,
+		});
+		expect(store.calendarWeekStart).toBe(3);
 	});
 });

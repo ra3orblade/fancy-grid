@@ -14,7 +14,9 @@ import { graphColorProperties, graphLinkProperties } from '../engine/graph';
 import { resolveOptions, toIdList, toTime } from '../engine/values';
 import {
 	appendFilterNode,
+	calendarProperties,
 	coverProperties,
+	normalizeCalendar,
 	normalizeChart,
 	normalizeGraph,
 	uid,
@@ -43,7 +45,16 @@ import {
 	ViewKind,
 } from '../types/enums';
 import type { FileItem, PropertySpec, ReferenceItem, SelectOption } from '../types/property';
-import type { ChartState, FilterGroup, FilterNode, FilterRule, GraphState, SortRule, ViewState } from '../types/view';
+import type {
+	CalendarState,
+	ChartState,
+	FilterGroup,
+	FilterNode,
+	FilterRule,
+	GraphState,
+	SortRule,
+	ViewState,
+} from '../types/view';
 import { MenuSearch, Segmented, Select, Switch, useAutoFocus } from './controls';
 import { type GridMenuData, customMenu, useMenuGrid } from './shared';
 
@@ -1109,6 +1120,53 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 	);
 }
 
+function CalendarSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
+	const store = storeOf(grid);
+	const calendar = view.calendar ?? normalizeCalendar(undefined, grid.properties);
+	const set = (patch: Partial<CalendarState>) =>
+		grid.updateView({ calendar: normalizeCalendar({ ...calendar, ...patch }, grid.properties) }, view.id);
+	const dates = calendarProperties(grid.properties);
+	// Unset: the date property's own week start, as the calendar itself uses it.
+	const weekStartOf = (key: string | undefined) =>
+		(dates.find((p) => p.key === key) as { weekStart?: number } | undefined)?.weekStart ?? 1;
+	const sunday = new Date(2024, 0, 7);
+	const weekdays = Array.from({ length: 7 }, (_, i) => ({
+		value: String(i),
+		label: new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + i).toLocaleDateString(
+			store.calendarLocale,
+			{ weekday: 'long' }
+		),
+	}));
+	return (
+		<div className="fg-menu-section">
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarDate')}
+				value={calendar.dateKey ?? ''}
+				options={dates.map((p) => ({ value: p.key, label: p.name }))}
+				onChange={(dateKey) => set({ dateKey })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarEnd')}
+				value={calendar.endKey ?? ''}
+				options={[
+					{ value: '', label: grid.t('calendarNoEnd') },
+					...dates.filter((p) => p.key !== calendar.dateKey).map((p) => ({ value: p.key, label: p.name })),
+				]}
+				onChange={(endKey) => set({ endKey: endKey || undefined })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarWeekStart')}
+				value={String(calendar.weekStart ?? weekStartOf(calendar.dateKey))}
+				options={weekdays}
+				onChange={(day) => set({ weekStart: Number(day) })}
+			/>
+		</div>
+	);
+}
+
 function GraphSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
 	const graph = view.graph ?? normalizeGraph(undefined, grid.properties);
 	const set = (patch: Partial<GraphState>) => grid.updateView({ graph: { ...graph, ...patch } }, view.id);
@@ -1229,6 +1287,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 			) : null}
 			{view.kind === ViewKind.Chart ? <ChartSettings grid={grid} view={view} /> : null}
 			{view.kind === ViewKind.Graph ? <GraphSettings grid={grid} view={view} /> : null}
+			{view.kind === ViewKind.Calendar ? <CalendarSettings grid={grid} view={view} /> : null}
 			{hasCards ? (
 				<div className="fg-menu-section">
 					<div className="fg-menu-row">

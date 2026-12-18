@@ -21,6 +21,8 @@ export enum PropertyKind {
 
 export enum ViewKind {
 	Grid = 'grid',
+	/** Records placed on their dates: a day, week, month, year or agenda. */
+	Calendar = 'calendar',
 	/** One line per record: title plus its filled properties. */
 	List = 'list',
 	/** A column of cards per group; needs a grouped view. */
@@ -286,6 +288,16 @@ export enum ToolbarItemKind {
 }
 
 /** Ids of the menus fancy-grid registers with fancy-menus. */
+/** The span a calendar view shows (`CalendarState.range`). */
+export enum CalendarRange {
+	Day = 'day',
+	Week = 'week',
+	Month = 'month',
+	Year = 'year',
+	/** The coming days as a list. */
+	Agenda = 'agenda',
+}
+
 export enum GridMenu {
 	CellSelect = 'fg.cellSelect',
 	CellReference = 'fg.cellReference',
@@ -300,6 +312,8 @@ export enum GridMenu {
 	Aggregate = 'fg.aggregate',
 	ViewSettings = 'fg.viewSettings',
 	RowContext = 'fg.rowContext',
+	/** The records of one calendar day ("+N more"). */
+	CalendarDay = 'fg.calendarDay',
 }
 
 export enum SelectionMode {
@@ -398,6 +412,7 @@ export enum GridIcon {
 	ViewGallery = 'view.gallery',
 	ViewChart = 'view.chart',
 	ViewGraph = 'view.graph',
+	ViewCalendar = 'view.calendar',
 	ViewCustom = 'view.custom',
 	// Toolbar and menus.
 	Search = 'search',

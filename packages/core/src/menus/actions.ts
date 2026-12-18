@@ -310,6 +310,36 @@ function groupOptionItems(grid: GridCtx): ActionItem[] {
 	return items;
 }
 
+// ── Calendar day ("+N more") ───────────────────────────────────────────
+
+interface DayData extends GridMenuData {
+	/** The day, as a timestamp. */
+	day: number;
+}
+
+export const calendarDayMenu = actionMenu<DayData>(
+	GridMenu.CalendarDay,
+	({ grid, day }) => {
+		const store = storeOf(grid);
+		return store.recordsOnDay(new Date(day)).map(
+			(record): ActionItem => ({
+				id: store.adapter.getId(record),
+				name: store.recordTitle(record) || grid.t('untitled'),
+				run: () => store.activateRecord(store.adapter.getId(record)),
+			})
+		);
+	},
+	{
+		width: 260,
+		title: ({ grid, day }) =>
+			new Date(day).toLocaleDateString(storeOf(grid).calendarLocale, {
+				weekday: 'long',
+				month: 'long',
+				day: 'numeric',
+			}),
+	}
+);
+
 // ── Row context menu ────────────────────────────────────────────────────
 
 interface RowData extends GridMenuData {

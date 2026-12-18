@@ -6,6 +6,7 @@
 
 import { ViewKind } from '../types/enums';
 import { BoardView } from './board-view';
+import { CalendarView } from './calendar-view';
 import { ChartView } from './chart-view';
 import { dndKitDrag } from './dnd';
 import { GalleryView } from './gallery-view';
@@ -21,6 +22,7 @@ export const ALL_LAYOUTS: GridModules['layouts'] = {
 	[ViewKind.Gallery]: GalleryView,
 	[ViewKind.Chart]: ChartView,
 	[ViewKind.Graph]: GraphView,
+	[ViewKind.Calendar]: CalendarView,
 };
 
 export const FancyGrid = createFancyGrid({ layouts: ALL_LAYOUTS, drag: dndKitDrag });

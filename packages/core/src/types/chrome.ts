@@ -105,6 +105,10 @@ export interface GridMetrics {
 	detailHeight: number;
 	/** Indent per level of child rows (`views.expansion.getChildren`). */
 	indentWidth: number;
+	/** Height of a record's bar in the calendar's day, week and month views. */
+	calendarBarHeight: number;
+	/** Bars a month or week cell stacks before the rest go under "+N more". */
+	calendarMaxBars: number;
 }
 
 /** `chrome.metrics`: any subset; nested records merge with the defaults key by key. */

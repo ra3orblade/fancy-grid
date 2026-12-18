@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	CalendarRange,
 	CardAspect,
 	CardCover,
 	CardSize,
@@ -302,6 +303,7 @@ describe('view', () => {
 			customId: 'timeline',
 			chart: base.chart!,
 			graph: base.graph!,
+			calendar: { dateKey: 'due', endKey: undefined, range: CalendarRange.Week, weekStart: 0 },
 		};
 		const again = normalizeView(full, properties) as unknown as Record<string, unknown>;
 		for (const [key, value] of Object.entries(full)) expect([key, again[key]]).toEqual([key, value]);
