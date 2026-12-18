@@ -497,8 +497,11 @@ export function GridView<TRecord = any>() {
 	};
 	const dragAnchor = useRef<CellAddress | null>(null);
 
+	// A control the host put in a cell keeps its clicks: no activation, range, open or edit.
+	const ownsEvent = (e: ReactMouseEvent) => store.isInteractive(e.target, bodyRef.current);
+
 	const onMouseDown = (e: ReactMouseEvent) => {
-		if (e.button !== 0) return;
+		if (e.button !== 0 || ownsEvent(e)) return;
 		const cell = cellFromEvent(e.target);
 		if (!cell) return;
 		const current = store.getState();
@@ -553,6 +556,7 @@ export function GridView<TRecord = any>() {
 	}, []);
 
 	const onDoubleClick = (e: ReactMouseEvent) => {
+		if (ownsEvent(e)) return;
 		const cell = cellFromEvent(e.target);
 		if (!cell) return;
 		if (features.rowOpen.enabled && features.rowOpen.trigger === RowOpenTrigger.DoubleClick)
@@ -561,7 +565,8 @@ export function GridView<TRecord = any>() {
 	};
 
 	const onClick = (e: ReactMouseEvent) => {
-		if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.PrimaryClick) return;
+		if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.PrimaryClick || ownsEvent(e))
+			return;
 		const cell = cellFromEvent(e.target);
 		if (cell && store.getProperty(cell.key)?.primary) store.openRecord(cell.recordId);
 	};

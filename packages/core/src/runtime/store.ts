@@ -37,7 +37,7 @@ import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
 import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
-import { cellMenuOf, editorKindOf } from './cells/util';
+import { cellMenuOf, editorKindOf, isInteractive } from './cells/util';
 import { type ResolvedFeatures, resolveFeatures } from './features';
 import { resolveMetrics } from './metrics';
 import { type SourceAdapter, createAdapter, sourceShape } from './source';
@@ -415,6 +415,12 @@ export class GridStore<TRecord = any> {
 	get canGroup(): boolean {
 		return this.features.grouping.enabled && !!this.adapter.groups;
 	}
+
+	/** An event target inside a control the host put in a cell or card (`features.interactiveContent`). */
+	isInteractive = (target: EventTarget | null, within?: Element | null): boolean => {
+		const { enabled, selector } = this.features.interactiveContent;
+		return enabled && isInteractive(target, selector, within ?? this.root);
+	};
 
 	/** Row height of the active view, or the configured one when users cannot change it. */
 	get rowHeight(): RowHeight {

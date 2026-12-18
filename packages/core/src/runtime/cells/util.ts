@@ -67,9 +67,17 @@ export function cellDomId(prefix: string, recordIndex: number, columnIndex: numb
 	return `${prefix}-r${recordIndex}-c${columnIndex}`;
 }
 
-const INTERACTIVE = 'button, a, input, textarea, select, [role="checkbox"]';
+/** True inside a cell or field that is being edited: its editor owns every event. */
+export function isEditor(target: EventTarget | null): boolean {
+	return !!(target as HTMLElement | null)?.closest?.('[data-editing]');
+}
 
-/** True when an event landed on a control or editor, which keeps its own pointer behaviour. */
-export function isInteractive(target: EventTarget | null): boolean {
-	return !!(target as HTMLElement | null)?.closest?.(INTERACTIVE);
+/**
+ * True when `target` is inside an element matching `selector` that itself
+ * sits inside `within`: a control the host put in a cell or card, which
+ * keeps its own pointer and key behaviour.
+ */
+export function isInteractive(target: EventTarget | null, selector: string, within?: Element | null): boolean {
+	const match = (target as HTMLElement | null)?.closest?.(selector);
+	return !!match && (!within || within.contains(match));
 }

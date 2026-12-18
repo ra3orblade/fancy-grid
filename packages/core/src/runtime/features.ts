@@ -36,7 +36,14 @@ export interface ResolvedFeatures {
 		kinds: ViewKind[];
 	};
 	rowOpen: { enabled: boolean; trigger: RowOpenTrigger };
+	interactiveContent: { enabled: boolean; selector: string };
 }
+
+/** What counts as a control inside a cell or card, unless `interactiveContent.selector` says otherwise. */
+export const DEFAULT_INTERACTIVE_SELECTOR =
+	'button, a[href], input, textarea, select, [role="button"], [role="checkbox"]';
+/** Marks any element as a control, whatever the selector. */
+export const INTERACTIVE_ATTRIBUTE = 'data-fg-interactive';
 
 export const DEFAULT_VIEW_KINDS = [
 	ViewKind.Grid,
@@ -122,5 +129,9 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 			kinds: viewsOn ? (views.kinds ?? DEFAULT_VIEW_KINDS) : [],
 		},
 		rowOpen: { enabled: on(f.rowOpen), trigger: opts(f.rowOpen).trigger ?? RowOpenTrigger.Button },
+		interactiveContent: {
+			enabled: on(f.interactiveContent),
+			selector: `${opts(f.interactiveContent).selector ?? DEFAULT_INTERACTIVE_SELECTOR}, [${INTERACTIVE_ATTRIBUTE}]`,
+		},
 	};
 }

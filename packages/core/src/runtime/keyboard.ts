@@ -91,6 +91,9 @@ export function handleGridKeyDown<TRecord>(store: GridStore<TRecord>, e: Keyboar
 		return;
 	}
 
+	// Keys pressed on a control inside a cell or card belong to that control.
+	if (e.target !== e.currentTarget && store.isInteractive(e.target)) return;
+
 	const { features } = store;
 	const d = config?.defaults ?? {};
 	const state = store.getState();

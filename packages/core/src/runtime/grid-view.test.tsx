@@ -1,8 +1,11 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, makeStore, render, withStore } from '../test/dom';
-import { GridIcon, PropertyKind, RowHeight, SortDirection } from '../types/enums';
+import { properties } from '../engine/fixtures';
+import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
+import { GridIcon, PropertyKind, RowHeight, SortDirection, ViewKind } from '../types/enums';
+import type { PropertySpec } from '../types/property';
 import { GridView } from './grid-view';
+import { ListView } from './list-view';
 import { DEFAULT_METRICS, metricsTokens, resolveMetrics } from './metrics';
 
 afterEach(cleanup);
@@ -73,5 +76,85 @@ describe('icons', () => {
 		expect(el.querySelector('.fg-head-add [data-icon="tail"]')).not.toBeNull();
 		// Roles the host leaves out keep the default set.
 		expect(head('name').querySelector('.fg-icon svg:not([data-icon])')).not.toBeNull();
+	});
+});
+
+describe('interactive content in cells', () => {
+	const actions = (onPress: (id: string) => void): PropertySpec => ({
+		key: 'actions',
+		kind: PropertyKind.Custom,
+		name: 'Actions',
+		getValue: (t: { id: string }) => t.id,
+		cell: {
+			render: (id: string) => (
+				<>
+					<button type="button" className="probe-button" onClick={() => onPress(id)}>
+						Release
+					</button>
+					<span className="probe-marked" data-fg-interactive="">
+						copy
+					</span>
+				</>
+			),
+		},
+	});
+	const cellOf = (el: HTMLElement, line: number, key: string) =>
+		el
+			.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line]')
+			[line]!.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+
+	it('lets a button in a cell take its click without activating the cell', () => {
+		const pressed: string[] = [];
+		const { el, store } = mount({ properties: [...properties, actions((id) => pressed.push(id))] });
+		click(cellOf(el, 1, 'actions').querySelector('.probe-button'));
+		expect(pressed).toEqual(['b']);
+		expect(store.getState().activeCell).toBeNull();
+
+		click(cellOf(el, 1, 'actions').querySelector('.probe-marked'));
+		expect(store.getState().activeCell).toBeNull();
+
+		// A click on the cell around it still activates it.
+		click(cellOf(el, 1, 'actions'));
+		expect(store.getState().activeCell?.key).toBe('actions');
+	});
+
+	it('leaves keys pressed on a control in a cell to the control', () => {
+		const { el, store } = mount({ properties: [...properties, actions(() => {})] });
+		click(cellOf(el, 0, 'name'));
+		const before = store.getState().activeCell;
+		press(cellOf(el, 0, 'actions').querySelector('.probe-button'), 'ArrowDown');
+		expect(store.getState().activeCell).toEqual(before);
+		press(el.querySelector('.fg-grid'), 'ArrowDown');
+		expect(store.getState().activeCell?.recordId).not.toBe(before?.recordId);
+	});
+
+	it('treats controls like any cell content when the feature is off', () => {
+		const { el, store } = mount({
+			properties: [...properties, actions(() => {})],
+			features: { interactiveContent: false },
+		});
+		click(cellOf(el, 1, 'actions').querySelector('.probe-button'));
+		expect(store.getState().activeCell?.key).toBe('actions');
+	});
+
+	it('takes its selector from the config', () => {
+		const { el, store } = mount({
+			properties: [...properties, actions(() => {})],
+			features: { interactiveContent: { selector: '.probe-button' } },
+		});
+		click(cellOf(el, 1, 'actions').querySelector('.probe-button'));
+		expect(store.getState().activeCell).toBeNull();
+	});
+
+	it('works the same in a card layout', () => {
+		const made = makeStore({
+			properties: [...properties, actions(() => {})],
+			views: { initial: [{ id: 'v', name: 'List', kind: ViewKind.List }] },
+		});
+		const el = render(withStore(made.store, <ListView />));
+		const button = el.querySelector('.probe-button');
+		expect(button).not.toBeNull();
+		click(button);
+		expect(made.store.getState().activeCell).toBeNull();
 	});
 });

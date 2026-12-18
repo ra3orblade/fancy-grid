@@ -64,6 +64,16 @@ export interface ViewsFeatureOptions {
 	kinds?: ViewKind[];
 }
 
+export interface InteractiveContentOptions {
+	/**
+	 * Elements inside a cell or card that keep their own clicks and keys:
+	 * they do not activate the cell, start a range, open the record or start
+	 * a drag. Default `DEFAULT_INTERACTIVE_SELECTOR`; an element marked
+	 * `data-fg-interactive` always counts.
+	 */
+	selector?: string;
+}
+
 export interface FeaturesConfig {
 	columnResize?: Feature;
 	columnReorder?: Feature;
@@ -86,4 +96,6 @@ export interface FeaturesConfig {
 	rowHeight?: Feature<{ options?: RowHeight[]; default?: RowHeight }>;
 	views?: Feature<ViewsFeatureOptions>;
 	rowOpen?: Feature<{ trigger?: RowOpenTrigger }>;
+	/** Controls inside cells and cards (buttons, links, inputs) keep their own events. */
+	interactiveContent?: Feature<InteractiveContentOptions>;
 }

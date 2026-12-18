@@ -26,7 +26,7 @@ import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
 import { renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
-import { cellDomId, editorKindOf, isInteractive } from './cells/util';
+import { cellDomId, editorKindOf, isEditor } from './cells/util';
 import { useRecordDnd } from './dnd';
 import { groupLabel } from './grid-view';
 import { Glyph } from './icons';
@@ -238,7 +238,7 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 
 	return {
 		onMouseDown: (e: ReactMouseEvent) => {
-			if (e.button !== 0 || isInteractive(e.target)) return;
+			if (e.button !== 0 || store.isInteractive(e.target) || isEditor(e.target)) return;
 			if (!lineFromEvent(store, rootRef.current, e.target)) return;
 			// Keep focus on the view; an open editor commits through its blur.
 			e.preventDefault();
@@ -246,7 +246,7 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 		},
 
 		onClick: (e: ReactMouseEvent) => {
-			if (e.button !== 0 || isInteractive(e.target)) return;
+			if (e.button !== 0 || store.isInteractive(e.target) || isEditor(e.target)) return;
 			const line = lineFromEvent(store, rootRef.current, e.target);
 			if (!line) return;
 			const fieldEl = (e.target as HTMLElement).closest<HTMLElement>('[data-key]');
@@ -272,6 +272,7 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 
 		onDoubleClick: (e: ReactMouseEvent) => {
 			if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.DoubleClick) return;
+			if (store.isInteractive(e.target)) return;
 			const line = lineFromEvent(store, rootRef.current, e.target);
 			if (line) store.openRecord(line.recordId);
 		},

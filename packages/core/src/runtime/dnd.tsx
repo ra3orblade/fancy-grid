@@ -15,6 +15,7 @@ import {
 	DragOverlay,
 	type DragStartEvent,
 	PointerSensor,
+	type PointerSensorOptions,
 	useDraggable,
 	useDroppable,
 	useSensor,
@@ -25,7 +26,7 @@ import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useRef, us
 import { type RecordLine, recordLines } from '../engine/lines';
 import { formatValue, getValue } from '../engine/values';
 import { InsertPlacement } from '../types/enums';
-import { isInteractive } from './cells/util';
+import { isEditor } from './cells/util';
 import type { GridStore } from './store';
 
 type Edge = InsertPlacement.Before | InsertPlacement.After;
@@ -67,12 +68,18 @@ interface Resolved {
 	anchorEdge: Edge;
 }
 
+type RecordSensorOptions = PointerSensorOptions & { isInteractive: (target: EventTarget | null) => boolean };
+
 /** Starts a drag from anywhere on a record except its controls and editors. */
 class RecordSensor extends PointerSensor {
 	static activators: typeof PointerSensor.activators = [
 		{
 			eventName: 'onPointerDown',
-			handler: ({ nativeEvent: event }) => event.isPrimary && event.button === 0 && !isInteractive(event.target),
+			handler: ({ nativeEvent: event }, options) =>
+				event.isPrimary &&
+				event.button === 0 &&
+				!(options as RecordSensorOptions).isInteractive(event.target) &&
+				!isEditor(event.target),
 		},
 	];
 }
@@ -168,7 +175,12 @@ export interface RecordDndProps<TRecord> {
 }
 
 export function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
-	const sensors = useSensors(useSensor(RecordSensor, { activationConstraint: { distance: 6 } }));
+	const sensors = useSensors(
+		useSensor(RecordSensor, {
+			activationConstraint: { distance: 6 },
+			isInteractive: (target) => store.isInteractive(target),
+		} as RecordSensorOptions)
+	);
 	const [state, setState] = useState<DndState>(IDLE);
 	const target = useRef<Resolved | null>(null);
 	const origin = useRef<RecordLine<TRecord> | null>(null);
