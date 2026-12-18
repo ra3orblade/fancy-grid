@@ -17,16 +17,19 @@ import {
 import { aggregatesFor } from '../engine/aggregate';
 import { arrayMove } from '../engine/columns';
 import { conditionsFor } from '../engine/filter';
-import { canGroupBy } from '../engine/group';
+import { canGroupBy, groupSpecOf } from '../engine/group';
 import { uid } from '../engine/view';
 import { iconParam, propertyIcon } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
+import type { GridCtx } from '../types/context';
 import {
 	AggregateKind,
 	Align,
+	DateBucket,
 	EmptyPlacement,
 	GridIcon,
 	GridMenu,
+	GroupOrder,
 	PropertyKind,
 	SortDirection,
 	ViewKind,
@@ -196,8 +199,52 @@ export const groupMenu = actionMenu<GridMenuData>(GridMenu.Group, ({ grid }) => 
 				run: (g) => g.setGroupBy(p.key),
 			})
 		),
+		...groupOptionItems(grid),
 	];
 });
+
+/** The grouped view's date span and group order, each shown when there is a choice. */
+function groupOptionItems(grid: GridCtx): ActionItem[] {
+	const store = storeOf(grid);
+	const groupBy = grid.view.groupBy;
+	const property = groupBy ? store.getProperty(groupBy.key) : undefined;
+	if (!groupBy || !property) return [];
+	const { dateBuckets, orders } = store.features.grouping;
+	const items: ActionItem[] = [];
+	if (property.kind === PropertyKind.Date && !groupSpecOf(property)?.getGroupId && dateBuckets.length > 1) {
+		const bucket = groupBy.dateBucket ?? DateBucket.Day;
+		items.push(
+			divider('d-bucket'),
+			section('s-bucket', grid.t('groupDateBucket')),
+			...dateBuckets.map(
+				(b): ActionItem => ({
+					id: `bucket:${b}`,
+					name: grid.t(`dateBucket.${b}`),
+					checked: bucket === b,
+					keepOpen: true,
+					run: (g) => g.setGroupOptions({ dateBucket: b }),
+				})
+			)
+		);
+	}
+	if (orders.length > 1) {
+		const mode = groupBy.orderMode ?? GroupOrder.Manual;
+		items.push(
+			divider('d-order'),
+			section('s-order', grid.t('groupOrderBy')),
+			...orders.map(
+				(o): ActionItem => ({
+					id: `order:${o}`,
+					name: grid.t(`groupOrder.${o}`),
+					checked: mode === o,
+					keepOpen: true,
+					run: (g) => g.setGroupOptions({ orderMode: o }),
+				})
+			)
+		);
+	}
+	return items;
+}
 
 // ── Row context menu ────────────────────────────────────────────────────
 

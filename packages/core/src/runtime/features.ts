@@ -3,9 +3,11 @@
  */
 
 import { DEFAULT_FILTER_ROW_CONDITIONS } from '../engine/filter';
-import { DEFAULT_GROUP_KINDS } from '../engine/group';
+import { DEFAULT_DATE_BUCKETS, DEFAULT_GROUP_KINDS, DEFAULT_GROUP_ORDERS } from '../engine/group';
 import {
+	DateBucket,
 	type FilterCondition,
+	GroupOrder,
 	HeaderClick,
 	InsertPlacement,
 	type PropertyKind,
@@ -29,7 +31,14 @@ export interface ResolvedFeatures {
 	rangeSelection: boolean;
 	clipboard: { copy: boolean; paste: boolean; cut: boolean; copyHeaders: boolean };
 	editing: boolean;
-	grouping: { enabled: boolean; allowedKinds: PropertyKind[]; footers: boolean; showEmpty: boolean };
+	grouping: {
+		enabled: boolean;
+		allowedKinds: PropertyKind[];
+		footers: boolean;
+		showEmpty: boolean;
+		dateBuckets: DateBucket[];
+		orders: GroupOrder[];
+	};
 	aggregates: boolean;
 	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
 	search: { enabled: boolean; debounceMs: number; keys?: string[] };
@@ -133,6 +142,8 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 			allowedKinds: grouping.allowedKinds ?? DEFAULT_GROUP_KINDS,
 			footers: grouping.footers ?? false,
 			showEmpty: grouping.showEmpty ?? true,
+			dateBuckets: grouping.dateBuckets ?? DEFAULT_DATE_BUCKETS,
+			orders: grouping.orders ?? DEFAULT_GROUP_ORDERS,
 		},
 		aggregates: on(f.aggregates),
 		inlineCreate: {

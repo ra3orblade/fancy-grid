@@ -61,6 +61,25 @@ export enum DateBucket {
 	Month = 'month',
 	Quarter = 'quarter',
 	Year = 'year',
+	/** Upcoming, Today, Yesterday, Previous 7 days, Previous 30 days, then months. */
+	Relative = 'relative',
+}
+
+/** The named spans of `DateBucket.Relative`; older dates fall into months. */
+export enum RelativeSpan {
+	Upcoming = 'upcoming',
+	Today = 'today',
+	Yesterday = 'yesterday',
+	Previous7 = 'previous7',
+	Previous30 = 'previous30',
+}
+
+/** How the groups of a grouped view are ordered. */
+export enum GroupOrder {
+	/** The natural order (options, dates, `group.compare`), then `GroupByState.order`. */
+	Manual = 'manual',
+	CountAsc = 'countAsc',
+	CountDesc = 'countDesc',
 }
 
 export enum GraphNodeKind {

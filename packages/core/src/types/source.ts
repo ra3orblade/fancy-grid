@@ -3,7 +3,14 @@
  * (hard rule 9). A missing mutation method switches the matching feature off.
  */
 
-import type { AggregateKind, InsertPlacement, RecordChangeKind, SourceEventKind, SourceKind } from './enums';
+import type {
+	AggregateKind,
+	DateBucket,
+	InsertPlacement,
+	RecordChangeKind,
+	SourceEventKind,
+	SourceKind,
+} from './enums';
 import type { FilterGroup, SortRule } from './view';
 
 export interface GridQuery {
@@ -12,6 +19,8 @@ export interface GridQuery {
 	search: string;
 	/** Property key the view is grouped by, if any. */
 	groupBy?: string;
+	/** Span a grouped date property is bucketed by (`GroupByState.dateBucket`). Default day. */
+	dateBucket?: DateBucket;
 	/** Restrict to one group (grouped views load each group separately). */
 	groupId?: string;
 	/** Manual order to apply when `sorts` is empty. */

@@ -3,13 +3,14 @@
  * series by a second one, each cell aggregated to a number.
  */
 
-import { AggregateKind, ChartSort, DateBucket, PropertyKind } from '../types/enums';
+import { AggregateKind, ChartSort, DateBucket, PropertyKind, type RelativeSpan } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { ChartCategory, ChartData, ChartSeries } from '../types/viz';
 import { aggregate } from './aggregate';
+import { bucketLabel } from './buckets';
 import { isOffered } from './columns';
-import { EMPTY_GROUP, groupIdsOf } from './group';
-import { getValue, resolveOptions, toTime } from './values';
+import { EMPTY_GROUP, groupIdsOf, groupSpecOf } from './group';
+import { getValue, resolveOptions } from './values';
 
 /** The palette has eight slots; a ninth series folds into "Other". */
 export const MAX_CHART_SERIES = 8;
@@ -48,48 +49,8 @@ export function chartValueProperties<TRecord = any>(properties: PropertySpec<TRe
 	return properties.filter((p) => isOffered(p) && p.kind === PropertyKind.Number);
 }
 
-/** Start (local time) of the span `time` falls into. */
-export function bucketStart(time: number, bucket: DateBucket): number {
-	const d = new Date(time);
-	d.setHours(0, 0, 0, 0);
-	switch (bucket) {
-		case DateBucket.Week:
-			// Weeks start on Monday.
-			d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-			break;
-		case DateBucket.Month:
-			d.setDate(1);
-			break;
-		case DateBucket.Quarter:
-			d.setMonth(d.getMonth() - (d.getMonth() % 3), 1);
-			break;
-		case DateBucket.Year:
-			d.setMonth(0, 1);
-			break;
-	}
-	return d.getTime();
-}
-
-export function bucketLabel(start: number, bucket: DateBucket, locale?: string): string {
-	const d = new Date(start);
-	switch (bucket) {
-		case DateBucket.Year:
-			return String(d.getFullYear());
-		case DateBucket.Quarter:
-			return `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`;
-		case DateBucket.Month:
-			return d.toLocaleDateString(locale, { month: 'short', year: 'numeric' });
-		default:
-			return d.toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' });
-	}
-}
-
-function idsOf(value: any, property: PropertySpec, bucket: DateBucket): string[] {
-	if (property.kind === PropertyKind.Date && !(typeof property.group === 'object' && property.group.getGroupId)) {
-		const t = toTime(value);
-		return [t === null ? EMPTY_GROUP : String(bucketStart(t, bucket))];
-	}
-	return groupIdsOf(value, property);
+function idsOf(value: any, property: PropertySpec, bucket: DateBucket, now?: number): string[] {
+	return groupIdsOf(value, property, { dateBucket: bucket, now });
 }
 
 export interface ChartLabels {
@@ -103,6 +64,8 @@ export interface ChartLabels {
 	unchecked: string;
 	/** Names an aggregate, e.g. "Sum". */
 	aggregate: (kind: AggregateKind) => string;
+	/** Names a span of `DateBucket.Relative`. Default: English. */
+	relative?: (span: RelativeSpan) => string;
 }
 
 interface Dimension<TRecord> {
@@ -146,8 +109,11 @@ function dimension<TRecord>(
 			ids = ['false', 'true'].filter((id) => byId.has(id));
 			break;
 		case PropertyKind.Date:
+			// A chart's axis reads left to right in time, relative spans included.
 			ids = present.sort((a, b) => Number(a) - Number(b));
-			for (const id of ids) if (Number.isFinite(Number(id))) names.set(id, bucketLabel(Number(id), bucket));
+			for (const id of ids)
+				if (Number.isFinite(Number(id)))
+					names.set(id, bucketLabel(Number(id), bucket, { relative: labels.relative }));
 			break;
 		case PropertyKind.Number:
 			ids = present.sort((a, b) => Number(a) - Number(b));
@@ -160,6 +126,9 @@ function dimension<TRecord>(
 		default:
 			ids = present.sort((a, b) => a.localeCompare(b));
 	}
+	const spec = groupSpecOf(property);
+	if (spec?.compare) ids = ids.filter((id) => byId.has(id)).sort(spec.compare);
+	if (spec?.getLabel) for (const id of ids) names.set(id, spec.getLabel(id, ctx));
 	if (showEmpty && byId.has(EMPTY_GROUP)) {
 		ids.push(EMPTY_GROUP);
 		names.set(EMPTY_GROUP, labels.empty);

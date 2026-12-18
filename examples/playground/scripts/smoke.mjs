@@ -483,6 +483,41 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Date spans and group order (GroupByState.dateBucket, orderMode) ──
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'By date').click()
+	);
+	await page.waitForSelector('.fg-list .fg-group-toggle');
+	const headings = () =>
+		page.$$eval('.fg-group-toggle', (l) =>
+			l.map((b) => b.textContent.slice(0, -b.querySelector('.fg-group-count').textContent.length))
+		);
+	expect(
+		'dates: relative spans head the groups',
+		await headings(),
+		(h) => h.includes('Today') || h.includes('Yesterday') || h.includes('Upcoming')
+	);
+	const pick = async (label) => {
+		await page.click('.fg-toolbar-item[data-kind="group"] button');
+		await page.waitForSelector('.fm-row');
+		await page.evaluate(
+			(l) => [...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim() === l).click(),
+			label
+		);
+		await sleep(300);
+		await page.keyboard.press('Escape');
+		await sleep(150);
+	};
+	await pick('Month');
+	expect('dates: grouped by month', await headings(), (h) => h.some((x) => /^[A-Z][a-z]{2} \d{4}$/.test(x)));
+	await pick('Most first');
+	const counts = await page.$$eval('.fg-group-count', (l) => l.map((el) => Number(el.textContent)));
+	expect('dates: groups ordered by count', counts.join(), [...counts].sort((a, b) => b - a).join());
+	await page.close();
+}
+
 // ── Host layouts (views.custom with several ids) ───────────────────────
 {
 	const page = await open('tasks');

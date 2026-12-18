@@ -7,7 +7,9 @@ import {
 	AggregateKind,
 	ChartKind,
 	DateBucket,
+	GroupOrder,
 	PropertyKind,
+	SortDirection,
 	SourceKind,
 	ViewKind,
 	defineGrid,
@@ -107,6 +109,22 @@ export const tasksGrid = defineGrid<Task>({
 				groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
 			},
 			{
+				// Relative date groups (Today, Yesterday, Previous 7 days…), largest first.
+				id: 'timeline-list',
+				name: 'By date',
+				kind: ViewKind.List,
+				properties: [{ key: 'name' }, { key: 'status' }, { key: 'due' }],
+				sorts: [{ id: 'due', key: 'due', direction: SortDirection.Desc }],
+				groupBy: {
+					key: 'due',
+					collapsed: [],
+					hidden: [],
+					order: [],
+					dateBucket: DateBucket.Relative,
+					orderMode: GroupOrder.Manual,
+				},
+			},
+			{
 				id: 'gallery',
 				name: 'Gallery',
 				kind: ViewKind.Gallery,
@@ -138,7 +156,7 @@ export const tasksGrid = defineGrid<Task>({
 				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
 			},
 		],
-		storage: { key: 'playground.tasks.views.v3' },
+		storage: { key: 'playground.tasks.views.v4' },
 		// Host layouts: each appears in the layout picker under its own name.
 		custom: {
 			agenda: {

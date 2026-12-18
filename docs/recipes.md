@@ -70,6 +70,31 @@ A date cell opens a calendar. Arrow keys move by day and week, PageUp / PageDown
 
 `includeTime` adds a time field, `weekStart` sets the first weekday (0 = Sunday, default Monday), and `locale` drives month and weekday names. To use the browser's own date input instead, disable the picker: `menus: { [GridMenu.CellDate]: false }`.
 
+## Groups
+
+A date property groups by day by default. `groupBy.dateBucket` picks another span: `Week`, `Month`, `Quarter`, `Year`, or `Relative` (Upcoming, Today, Yesterday, Previous 7 days, Previous 30 days, then months, latest first). `groupBy.orderMode` orders the groups: `Manual` (the natural order, then `order`), `CountAsc` or `CountDesc`. Users switch both from the group menu; `features.grouping.dateBuckets` and `features.grouping.orders` limit the choices, and fewer than two hides them.
+
+```ts
+groupBy: { key: 'modified', collapsed: [], hidden: [], order: [], dateBucket: DateBucket.Relative }
+```
+
+Groups of your own come from `group.getGroupId`; `getLabel` names them and `compare` orders them, in group headers, board columns and charts alike:
+
+```ts
+{
+	key: 'size',
+	kind: PropertyKind.Number,
+	name: 'Size',
+	group: {
+		getGroupId: (bytes) => (bytes > 1e6 ? 'large' : 'small'),
+		getLabel: (id) => (id === 'large' ? 'Over 1 MB' : 'Up to 1 MB'),
+		compare: (a, b) => (a === b ? 0 : a === 'large' ? -1 : 1),
+	},
+}
+```
+
+A remote source receives the span as `GridQuery.dateBucket`. Relative span names are locale keys (`relativeSpan.today`, …).
+
 ## A grid inside a page
 
 ```ts

@@ -17,6 +17,7 @@ import type {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	GroupOrder,
 	RowHeight,
 	SortDirection,
 	ViewKind,
@@ -64,6 +65,10 @@ export interface GroupByState {
 	hidden: string[];
 	/** Manual group order; unknown groups follow in natural order. */
 	order: string[];
+	/** Span a date property is grouped by. Default `DateBucket.Day`. */
+	dateBucket?: DateBucket;
+	/** Default `GroupOrder.Manual`: the natural order, then `order`. */
+	orderMode?: GroupOrder;
 }
 
 /** Card options of the board and gallery layouts. */

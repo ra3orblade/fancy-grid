@@ -79,13 +79,23 @@ export interface PropertyBase<TRecord = any, TValue = any> {
 				row?: FilterCondition | false;
 		  };
 	sort?: false | { compare?: (a: TValue, b: TValue) => number };
-	group?: false | { getGroupId?: (value: TValue) => string | string[] };
+	group?: false | GroupSpec<TValue>;
 	aggregates?: false | AggregateKind[];
 	clipboard?: {
 		serialize?: (value: TValue, record: TRecord) => string;
 		parse?: (text: string, record: TRecord) => TValue;
 	};
 	placeholder?: string;
+}
+
+/** How a property's records fall into groups (board columns, group headers, chart categories). */
+export interface GroupSpec<TValue = any> {
+	/** Group ids of a value; several put the record in each. */
+	getGroupId?: (value: TValue) => string | string[];
+	/** A group's heading. Default: the option name, the formatted value, or the id. */
+	getLabel?: (groupId: string, ctx: GridCtx) => string;
+	/** Natural order of group ids. Default: options in order, dates and numbers ascending, text A–Z. */
+	compare?: (a: string, b: string) => number;
 }
 
 export interface SelectOption {

@@ -12,6 +12,7 @@ import {
 	FilterCondition,
 	FilterOperator,
 	GridMenu,
+	GroupOrder,
 	PropertyKind,
 	SortDirection,
 	ViewKind,
@@ -178,6 +179,46 @@ describe('aggregate, group and row menus', () => {
 		expect(made.store.view.groupBy?.key).toBe('tags');
 		run(items(groupMenu, made), '__none__', made);
 		expect(made.store.view.groupBy).toBeUndefined();
+	});
+
+	it('offers the date span and group order of the grouped view, and regroups with them', () => {
+		const made = makeStore();
+		const { store } = made;
+		run(items(groupMenu, made), 'status', made);
+		// Not a date: only the order.
+		expect(idsOf(items(groupMenu, made)).slice(5)).toEqual([
+			's-order',
+			`order:${GroupOrder.Manual}`,
+			`order:${GroupOrder.CountAsc}`,
+			`order:${GroupOrder.CountDesc}`,
+		]);
+		run(items(groupMenu, made), `order:${GroupOrder.CountDesc}`, made);
+		const counts = store.getState().groups!.map((g) => g.count);
+		expect(counts).toEqual([...counts].sort((a, b) => b - a));
+
+		run(items(groupMenu, made), 'due', made);
+		// The order mode belongs to the view and stays; the bucket starts at the day.
+		expect(store.view.groupBy).toMatchObject({
+			key: 'due',
+			orderMode: GroupOrder.CountDesc,
+		});
+		expect(store.view.groupBy?.dateBucket).toBeUndefined();
+		const list = items(groupMenu, made);
+		expect(list.find((i) => i.id === `bucket:${DateBucket.Day}`)!.checked).toBe(true);
+		const days = store.getState().groups!.length;
+		store.toggleGroup(store.getState().groups![0]!.id);
+		run(list, `bucket:${DateBucket.Month}`, made);
+		expect(store.view.groupBy).toMatchObject({ dateBucket: DateBucket.Month, collapsed: [] });
+		expect(store.getState().groups!.length).toBeLessThan(days);
+	});
+
+	it('hides a group option offered once or not at all', () => {
+		const made = makeStore({ features: { grouping: { dateBuckets: [DateBucket.Month], orders: [] } } });
+		run(items(groupMenu, made), 'due', made);
+		expect(idsOf(items(groupMenu, made))).toEqual(['__none__', 'status', 'tags', 'due', 'done']);
+		// What a feature list leaves out cannot be set either.
+		made.store.setGroupOptions({ dateBucket: DateBucket.Year, orderMode: GroupOrder.CountAsc });
+		expect(made.store.view.groupBy?.dateBucket).toBeUndefined();
 	});
 
 	it('deletes the clicked row, or the whole selection when it is part of it', async () => {

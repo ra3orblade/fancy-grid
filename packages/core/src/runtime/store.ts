@@ -41,7 +41,7 @@ import type { GridConfig } from '../types/grid-config';
 import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
-import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
+import type { FilterGroup, GroupByState, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { cellMenuOf, editorKindOf, isInteractive } from './cells/util';
 import { type GridCapabilities, type ResolvedFeatures, resolveFeatures } from './features';
 import { resolveMetrics } from './metrics';
@@ -592,6 +592,7 @@ export class GridStore<TRecord = any> {
 			a.filter !== b.filter ||
 			a.sorts !== b.sorts ||
 			a.groupBy?.key !== b.groupBy?.key ||
+			a.groupBy?.dateBucket !== b.groupBy?.dateBucket ||
 			a.manualOrder !== b.manualOrder
 		);
 	}
@@ -617,7 +618,8 @@ export class GridStore<TRecord = any> {
 			if (
 				before.filter !== after.filter ||
 				before.sorts !== after.sorts ||
-				before.groupBy?.key !== after.groupBy?.key
+				before.groupBy?.key !== after.groupBy?.key ||
+				before.groupBy?.dateBucket !== after.groupBy?.dateBucket
 			) {
 				this.state = { ...this.state, scrollRev: this.state.scrollRev + 1 };
 			}
@@ -828,7 +830,9 @@ export class GridStore<TRecord = any> {
 	setGroupBy = (key: string | undefined): void => {
 		const property = key ? this.propMap.get(key) : undefined;
 		if (key && (!property || !this.canGroup || !canGroupBy(property, this.features.grouping.allowedKinds))) return;
-		this.updateView({ groupBy: key ? { key, collapsed: [], hidden: [], order: [] } : undefined });
+		// The order mode is the view's; the date bucket belongs to the property it was chosen for.
+		const orderMode = this.view.groupBy?.orderMode;
+		this.updateView({ groupBy: key ? { key, collapsed: [], hidden: [], order: [], orderMode } : undefined });
 		this.track(AnalyticsEventKind.GroupChange, { key });
 	};
 
@@ -839,6 +843,20 @@ export class GridStore<TRecord = any> {
 			? groupBy.collapsed.filter((id) => id !== groupId)
 			: [...groupBy.collapsed, groupId];
 		this.updateView({ groupBy: { ...groupBy, collapsed } });
+	};
+
+	/** Date bucket and group order of the grouped view; ignored when it is not grouped. */
+	setGroupOptions = (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode'>>): void => {
+		const { groupBy } = this.view;
+		if (!groupBy) return;
+		const { grouping } = this.features;
+		if (patch.dateBucket !== undefined && !grouping.dateBuckets.includes(patch.dateBucket)) return;
+		if (patch.orderMode !== undefined && !grouping.orders.includes(patch.orderMode)) return;
+		// Other buckets are other groups: what was collapsed, hidden or moved no longer exists.
+		const regroup = patch.dateBucket !== undefined && patch.dateBucket !== groupBy.dateBucket;
+		this.updateView({
+			groupBy: { ...groupBy, ...patch, ...(regroup ? { collapsed: [], hidden: [], order: [] } : {}) },
+		});
 	};
 
 	setSearch = (search: string): void => {
@@ -855,6 +873,7 @@ export class GridStore<TRecord = any> {
 			sorts: this.features.sorting.enabled ? view.sorts : [],
 			search: this.features.search.enabled ? this.state.search : '',
 			groupBy: grouped ? view.groupBy!.key : undefined,
+			dateBucket: grouped ? view.groupBy!.dateBucket : undefined,
 			manualOrder: this.adapter.ownsOrder ? undefined : view.manualOrder,
 			offset: 0,
 			limit: this.adapter.pageSize,
@@ -1281,10 +1300,10 @@ export class GridStore<TRecord = any> {
 					if (!record) return [];
 					const value = getValue(record, groupProperty);
 					// A record outside the source group (another selected one) only joins the target.
-					const inSource =
-						fromGroupId !== undefined && groupIdsOf(value, groupProperty).includes(fromGroupId);
+					const ids = groupIdsOf(value, groupProperty, { dateBucket: view.groupBy!.dateBucket });
+					const inSource = fromGroupId !== undefined && ids.includes(fromGroupId);
 					const next = moveToGroup(value, groupProperty, inSource ? fromGroupId : undefined, groupId);
-					if (groupIdsOf(value, groupProperty).includes(groupId) && !inSource) return [];
+					if (ids.includes(groupId) && !inSource) return [];
 					return [{ id, changes: { [groupProperty.key]: next } }];
 				});
 				if (changes.length) this.updateRecords(changes);
@@ -1511,6 +1530,7 @@ export class GridStore<TRecord = any> {
 			setFilter: store.setFilter,
 			setSorts: store.setSorts,
 			setGroupBy: store.setGroupBy,
+			setGroupOptions: store.setGroupOptions,
 			toggleGroup: store.toggleGroup,
 			setSearch: store.setSearch,
 			refresh: store.refresh,

@@ -8,7 +8,7 @@ import type { AggregateKind, AnalyticsEventKind, GridMenu, ViewKind } from './en
 import type { GridConfig } from './grid-config';
 import type { PropertySpec } from './property';
 import type { InsertPosition } from './source';
-import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from './view';
+import type { FilterGroup, GroupByState, SortRule, ViewInit, ViewProperty, ViewState } from './view';
 
 export interface CellAddress {
 	recordId: string;
@@ -63,6 +63,8 @@ export interface GridCtx<TRecord = any> {
 	setFilter: (filter: FilterGroup) => void;
 	setSorts: (sorts: SortRule[]) => void;
 	setGroupBy: (key: string | undefined) => void;
+	/** Date bucket and group order of the grouped view. */
+	setGroupOptions: (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode'>>) => void;
 	toggleGroup: (groupId: string) => void;
 	search: string;
 	setSearch: (text: string) => void;

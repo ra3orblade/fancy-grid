@@ -2,10 +2,11 @@
  * Grouping: bucket records by a property.
  */
 
-import { PropertyKind } from '../types/enums';
-import type { PropertySpec } from '../types/property';
+import { DateBucket, GroupOrder, PropertyKind } from '../types/enums';
+import type { GroupSpec, PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
 import type { GroupByState } from '../types/view';
+import { bucketStart, compareBuckets } from './buckets';
 import { isOffered } from './columns';
 import { getValue, isEmptyValue, resolveOptions, toIdList, toTime } from './values';
 
@@ -19,20 +20,33 @@ export const DEFAULT_GROUP_KINDS = [
 	PropertyKind.Date,
 ];
 
+/** Spans offered for grouping a date property (`features.grouping.dateBuckets`). */
+export const DEFAULT_DATE_BUCKETS: DateBucket[] = Object.values(DateBucket);
+
+/** Group orders offered (`features.grouping.orders`). */
+export const DEFAULT_GROUP_ORDERS: GroupOrder[] = Object.values(GroupOrder);
+
 export function canGroupBy(property: PropertySpec, allowed: PropertyKind[] = DEFAULT_GROUP_KINDS): boolean {
 	if (property.group === false || !isOffered(property)) return false;
 	if (typeof property.group === 'object' && property.group.getGroupId) return true;
 	return allowed.includes(property.kind);
 }
 
-function dayStart(t: number): number {
-	const d = new Date(t);
-	d.setHours(0, 0, 0, 0);
-	return d.getTime();
+/** How values fall into groups beyond the property itself: the view's choices. */
+export interface GroupOptions {
+	/** Span a date property is grouped by. Default `DateBucket.Day`. */
+	dateBucket?: DateBucket;
+	/** Anchors `DateBucket.Relative`. Default: now. */
+	now?: number;
+}
+
+/** The property's `group` spec, when it has one. */
+export function groupSpecOf(property: PropertySpec): GroupSpec | undefined {
+	return typeof property.group === 'object' ? property.group : undefined;
 }
 
 /** Group ids a value belongs to. Multi-select values land in every matching group. */
-export function groupIdsOf(value: any, property: PropertySpec): string[] {
+export function groupIdsOf(value: any, property: PropertySpec, options: GroupOptions = {}): string[] {
 	if (typeof property.group === 'object' && property.group.getGroupId) {
 		const ids = (property.group.getGroupId as (v: any) => string | string[])(value);
 		const list = Array.isArray(ids) ? ids : [ids];
@@ -43,7 +57,9 @@ export function groupIdsOf(value: any, property: PropertySpec): string[] {
 			return [value === true ? 'true' : 'false'];
 		case PropertyKind.Date: {
 			const t = toTime(value);
-			return [t === null ? EMPTY_GROUP : String(dayStart(t))];
+			return [
+				t === null ? EMPTY_GROUP : String(bucketStart(t, options.dateBucket ?? DateBucket.Day, options.now)),
+			];
 		}
 		case PropertyKind.Select:
 		case PropertyKind.MultiSelect:
@@ -108,11 +124,12 @@ export interface Grouped<TRecord> {
 export function groupRecords<TRecord>(
 	records: TRecord[],
 	property: PropertySpec<TRecord>,
-	ctx?: any
+	ctx?: any,
+	options: GroupOptions = {}
 ): Grouped<TRecord> {
 	const byGroup = new Map<string, TRecord[]>();
 	for (const record of records) {
-		for (const id of groupIdsOf(getValue(record, property), property)) {
+		for (const id of groupIdsOf(getValue(record, property), property, options)) {
 			const bucket = byGroup.get(id);
 			if (bucket) bucket.push(record);
 			else byGroup.set(id, [record]);
@@ -120,7 +137,10 @@ export function groupRecords<TRecord>(
 	}
 
 	let ids: string[];
-	if (property.kind === PropertyKind.Select || property.kind === PropertyKind.MultiSelect) {
+	const compare = groupSpecOf(property)?.compare;
+	if (compare) {
+		ids = [...byGroup.keys()].filter((id) => id !== EMPTY_GROUP).sort(compare);
+	} else if (property.kind === PropertyKind.Select || property.kind === PropertyKind.MultiSelect) {
 		// Declared options first, in their order, including empty ones.
 		const optionIds = resolveOptions(property, ctx).map((o) => o.id);
 		const extra = [...byGroup.keys()].filter((id) => id !== EMPTY_GROUP && !optionIds.includes(id));
@@ -128,7 +148,9 @@ export function groupRecords<TRecord>(
 	} else if (property.kind === PropertyKind.Checkbox) {
 		ids = ['false', 'true'];
 	} else if (property.kind === PropertyKind.Date) {
-		ids = [...byGroup.keys()].filter((id) => id !== EMPTY_GROUP).sort((a, b) => Number(a) - Number(b));
+		ids = [...byGroup.keys()]
+			.filter((id) => id !== EMPTY_GROUP)
+			.sort(compareBuckets(options.dateBucket ?? DateBucket.Day));
 	} else {
 		ids = [...byGroup.keys()].filter((id) => id !== EMPTY_GROUP).sort((a, b) => a.localeCompare(b));
 	}
@@ -140,10 +162,15 @@ export function groupRecords<TRecord>(
 	};
 }
 
-/** Apply the user's manual order and hidden list to natural-order groups. */
+/** Apply the view's group order (manual or by count) and hidden list to natural-order groups. */
 export function arrangeGroups(groups: GroupInfo[], state: GroupByState | undefined, showEmpty = true): GroupInfo[] {
 	let out = groups;
-	if (state?.order.length) {
+	const mode = state?.orderMode ?? GroupOrder.Manual;
+	if (mode !== GroupOrder.Manual) {
+		// Array.prototype.sort is stable: equal counts keep their natural order.
+		const sign = mode === GroupOrder.CountAsc ? 1 : -1;
+		out = [...groups].sort((a, b) => sign * (a.count - b.count));
+	} else if (state?.order.length) {
 		const rank = new Map(state.order.map((id, i) => [id, i]));
 		out = groups
 			.map((group, index) => ({ group, index, rank: rank.get(group.id) }))

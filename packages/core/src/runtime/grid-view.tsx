@@ -19,8 +19,9 @@ import {
 	useState,
 } from 'react';
 import { aggregatesFor, formatAggregate } from '../engine/aggregate';
+import { bucketLabel } from '../engine/buckets';
 import type { ColumnLayout } from '../engine/columns';
-import { EMPTY_GROUP } from '../engine/group';
+import { EMPTY_GROUP, groupSpecOf } from '../engine/group';
 import type { Line, RecordLine } from '../engine/lines';
 import { rangeBounds } from '../engine/navigation';
 import { formatValue, getValue, resolveOptions } from '../engine/values';
@@ -29,6 +30,7 @@ import type { CellAddress } from '../types/context';
 import {
 	AggregateKind,
 	Align,
+	DateBucket,
 	EditorKind,
 	GridIcon,
 	GridMenu,
@@ -376,13 +378,26 @@ const RecordRow = memo(RecordRowInner) as typeof RecordRowInner;
 export function groupLabel<TRecord>(store: GridStore<TRecord>, property: PropertySpec<TRecord>, group: GroupInfo) {
 	const { id, value } = group;
 	if (id === EMPTY_GROUP) return <span className="fg-muted">{store.t('noValue')}</span>;
+	const spec = groupSpecOf(property);
+	if (spec?.getLabel) return <span>{spec.getLabel(id, store.ctx)}</span>;
 	if (property.kind === PropertyKind.Select || property.kind === PropertyKind.MultiSelect) {
 		const option = resolveOptions(property, store.ctx).find((o) => o.id === id);
 		return <Tag name={option?.name ?? id} color={option?.color} />;
 	}
 	if (property.kind === PropertyKind.Checkbox) return <span>{store.t(value ? 'checked' : 'unchecked')}</span>;
-	if (property.kind === PropertyKind.Date)
-		return <span>{formatValue(value, { ...property, includeTime: false } as PropertySpec<TRecord>)}</span>;
+	if (property.kind === PropertyKind.Date && !spec?.getGroupId) {
+		const bucket = store.view.groupBy?.dateBucket ?? DateBucket.Day;
+		if (bucket === DateBucket.Day)
+			return <span>{formatValue(value, { ...property, includeTime: false } as PropertySpec<TRecord>)}</span>;
+		return (
+			<span>
+				{bucketLabel(Number(id), bucket, {
+					locale: property.locale,
+					relative: (span) => store.t(`relativeSpan.${span}`),
+				})}
+			</span>
+		);
+	}
 	return <span>{formatValue(Array.isArray(value) ? value : value, property, undefined, store.ctx) || id}</span>;
 }
 

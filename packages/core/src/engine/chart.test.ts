@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AggregateKind, ChartSort, DateBucket, PropertyKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
+import { bucketLabel, bucketStart } from './buckets';
 import {
 	type ChartLabels,
 	OTHER_SERIES,
-	bucketLabel,
-	bucketStart,
 	buildChart,
 	chartCategoryProperties,
 	chartExtent,
@@ -175,7 +174,7 @@ describe('chart helpers', () => {
 		expect(new Date(bucketStart(t, DateBucket.Quarter))).toEqual(new Date(2026, 3, 1));
 		expect(new Date(bucketStart(t, DateBucket.Year))).toEqual(new Date(2026, 0, 1));
 		expect(bucketLabel(bucketStart(t, DateBucket.Quarter), DateBucket.Quarter)).toBe('Q2 2026');
-		expect(bucketLabel(bucketStart(t, DateBucket.Month), DateBucket.Month, 'en-US')).toBe('May 2026');
+		expect(bucketLabel(bucketStart(t, DateBucket.Month), DateBucket.Month, { locale: 'en-US' })).toBe('May 2026');
 	});
 
 	it('shortens big numbers', () => {

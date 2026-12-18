@@ -1,9 +1,10 @@
 import { MenuProvider } from '@react-fancy-menus/core';
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { properties, tasks } from '../engine/fixtures';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Task, properties, tasks } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
+	DateBucket,
 	FilterCondition,
 	GridHeight,
 	GridIcon,
@@ -11,6 +12,7 @@ import {
 	HeaderClick,
 	Pin,
 	PropertyKind,
+	RelativeSpan,
 	RowHeight,
 	RowOpenTrigger,
 	SortDirection,
@@ -665,5 +667,57 @@ describe('host record renderers', () => {
 	it('leave the grid layout alone', () => {
 		const { el } = mount({ views: { list: { render: drawn }, cards: { render: drawn } } });
 		expect(el.querySelector('.mine')).toBeNull();
+	});
+});
+
+describe('group headings', () => {
+	const headings = (el: HTMLElement) =>
+		[...el.querySelectorAll('.fg-group-toggle')].map((b) =>
+			b.textContent!.slice(0, -b.querySelector('.fg-group-count')!.textContent!.length)
+		);
+
+	it('come from group.getLabel, in group.compare order', () => {
+		const { el } = mount({
+			properties: properties.map((p) =>
+				p.key === 'points'
+					? ({
+							...p,
+							group: {
+								getGroupId: (v: number | null) => (v === null ? [] : v >= 5 ? 'large' : 'small'),
+								getLabel: (id: string) => (id === 'large' ? 'Large tasks' : 'Small tasks'),
+								compare: (a: string, b: string) => b.localeCompare(a),
+							},
+						} as PropertySpec<Task>)
+					: p
+			),
+			views: {
+				initial: [{ id: 'v', name: 'V', groupBy: { key: 'points', collapsed: [], hidden: [], order: [] } }],
+			},
+		});
+		expect(headings(el)).toEqual(['Small tasks', 'Large tasks', 'No value']);
+	});
+
+	it('name date spans: months, and relative spans through the locale', () => {
+		const grouped = (dateBucket: DateBucket) => ({
+			locale: { [`relativeSpan.${RelativeSpan.Previous30}`]: 'Last month or so' },
+			views: {
+				initial: [
+					{ id: 'v', name: 'V', groupBy: { key: 'due', collapsed: [], hidden: [], order: [], dateBucket } },
+				],
+			},
+		});
+		expect(headings(mount(grouped(DateBucket.Year)).el)).toEqual(['2025', '2026', 'No value']);
+		cleanup();
+		vi.useFakeTimers({ now: new Date('2026-04-02T12:00:00'), toFake: ['Date'] });
+		try {
+			expect(headings(mount(grouped(DateBucket.Relative)).el)).toEqual([
+				'Yesterday',
+				'Last month or so',
+				'Dec 2025',
+				'No value',
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

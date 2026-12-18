@@ -4,7 +4,9 @@
  */
 
 import type {
+	DateBucket,
 	FilterCondition,
+	GroupOrder,
 	HeaderClick,
 	InsertPlacement,
 	PropertyKind,
@@ -47,6 +49,10 @@ export interface GroupingOptions {
 	footers?: boolean;
 	/** Show groups with no records. Default true. */
 	showEmpty?: boolean;
+	/** Spans offered for grouping a date property. Default every `DateBucket`; fewer than two hides the choice. */
+	dateBuckets?: DateBucket[];
+	/** Group orders offered. Default every `GroupOrder`; fewer than two hides the choice. */
+	orders?: GroupOrder[];
 }
 
 export interface InlineCreateOptions {

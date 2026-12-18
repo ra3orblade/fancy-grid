@@ -48,7 +48,9 @@ export function runQuery<TRecord>(records: TRecord[], query: GridQuery, env: Que
 	let out = selectRecords(records, query, env);
 	if (query.groupBy && query.groupId !== undefined) {
 		const property = propertyMap(env.properties).get(query.groupBy);
-		if (property) out = out.filter((r) => groupIdsOf(getValue(r, property), property).includes(query.groupId!));
+		const options = { dateBucket: query.dateBucket, now: env.now };
+		if (property)
+			out = out.filter((r) => groupIdsOf(getValue(r, property), property, options).includes(query.groupId!));
 	}
 	const page = out.slice(query.offset, query.offset + query.limit);
 	return { records: page, total: out.length, hasMore: query.offset + page.length < out.length };
@@ -57,5 +59,8 @@ export function runQuery<TRecord>(records: TRecord[], query: GridQuery, env: Que
 export function runGroups<TRecord>(records: TRecord[], query: GridQuery, env: QueryEnv<TRecord>): GroupInfo[] {
 	const property = query.groupBy ? propertyMap(env.properties).get(query.groupBy) : undefined;
 	if (!property) return [];
-	return groupRecords(selectRecords(records, query, env), property, env.ctx).groups;
+	return groupRecords(selectRecords(records, query, env), property, env.ctx, {
+		dateBucket: query.dateBucket,
+		now: env.now,
+	}).groups;
 }
