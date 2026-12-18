@@ -26,15 +26,18 @@ export function ListView<TRecord = any>() {
 
 	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
 	const scroll = useRowScroll(store, scrollerRef, bodyRef);
+	// Rows the host draws (`views.list.render`) are as tall as their content: measured after paint.
+	const host = store.config.views?.list;
+	const measured = !!host?.render;
 	const virtualizer = useVirtualizer({
 		...scroll.options,
 		count: lines.length,
 		estimateSize: (i) => {
-			const kind = lines[i]!.kind;
+			const line = lines[i]!;
 			const { metrics } = store;
-			return kind === LineKind.Record
-				? metrics.listRowHeight
-				: kind === LineKind.AddRow
+			return line.kind === LineKind.Record
+				? (host?.estimateHeight?.(line.record) ?? metrics.listRowHeight)
+				: line.kind === LineKind.AddRow
 					? metrics.addRowHeight
 					: metrics.groupHeight;
 		},
@@ -93,7 +96,7 @@ export function ListView<TRecord = any>() {
 								if (!line) return null;
 								const style: CSSProperties = {
 									transform: `translateY(${item.start - scroll.margin}px)`,
-									height: item.size,
+									height: measured && line.kind === LineKind.Record ? undefined : item.size,
 								};
 
 								if (line.kind === LineKind.Record) {
@@ -112,6 +115,9 @@ export function ListView<TRecord = any>() {
 											style={style}
 											dragging={dnd.ids.includes(line.recordId)}
 											drop={dnd.valid && dnd.lineId === line.id ? dnd.edge : undefined}
+											render={host?.render}
+											measure={measured ? virtualizer.measureElement : undefined}
+											index={item.index}
 										/>
 									);
 								}

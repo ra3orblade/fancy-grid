@@ -1353,6 +1353,12 @@
 	box-shadow: none;
 }
 
+/* Host drawing of a row or card (views.list.render, views.cards.render). */
+.fg-card-content {
+	flex: 1;
+	min-width: 0;
+}
+
 .fg-list-row .fg-card-title {
 	flex: 0 1 auto;
 	min-width: 96px;

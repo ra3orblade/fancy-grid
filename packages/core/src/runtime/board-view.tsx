@@ -52,11 +52,12 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 	const { store, state, group, cards } = p;
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const estimate = 48 + Math.min(p.columns.length, 6) * 22;
+	const host = store.config.views?.cards;
 
 	const virtualizer = useVirtualizer({
 		count: p.collapsed ? 0 : cards.length,
 		getScrollElement: () => bodyRef.current,
-		estimateSize: () => estimate + CARD_GAP,
+		estimateSize: (i) => (host?.estimateHeight?.(cards[i]!.record) ?? estimate) + CARD_GAP,
 		getItemKey: (i) => cards[i]!.id,
 		overscan: 6,
 	});
@@ -128,6 +129,7 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 										className={rowClassName?.(line.record, store.ctx)}
 										dragging={p.dnd.ids.includes(line.recordId)}
 										drop={dropHere?.lineId === line.id ? dropHere.edge : undefined}
+										render={host?.render}
 									/>
 								</div>
 							);

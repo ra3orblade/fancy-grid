@@ -197,6 +197,41 @@
 	font-size: 24px;
 }
 
+/* Example 8: host-drawn inbox rows and cards. */
+.message {
+	padding: 10px 0;
+}
+
+.message-head {
+	display: flex;
+	justify-content: space-between;
+}
+
+.message-head time,
+.message-snippet {
+	color: var(--fg-muted-fg);
+}
+
+.message-subject {
+	margin: 2px 0;
+}
+
+.message-flag {
+	margin-left: 6px;
+	color: var(--fg-accent);
+}
+
+.message-snippet {
+	margin: 0;
+}
+
+.message-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px 0;
+}
+
 /* Example 6: a page that scrolls, with the grid inside it. */
 .page {
 	height: 100%;

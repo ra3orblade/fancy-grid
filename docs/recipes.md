@@ -22,6 +22,20 @@ Each of these runs in the playground (`examples/playground/src/examples`).
 
 Any built-in kind accepts the same `cell` override, so you can restyle a `Select` or `Date` cell and keep its editor, filter conditions and grouping.
 
+## Draw your own rows and cards
+
+```tsx
+views: {
+	list: {
+		estimateHeight: () => 76,
+		render: (message, ctx, { selected, active }) => <MessageRow message={message} />,
+	},
+	cards: { render: (bookmark) => <BookmarkCard bookmark={bookmark} /> },
+}
+```
+
+`views.list.render` draws the content of list rows, `views.cards.render` the content of board and gallery cards. The grid keeps everything around it: selection and its checkbox, the active row and keyboard navigation, drag and drop, and the open button. Drawn rows are measured after paint; `estimateHeight` is what the virtualiser assumes before that. See `inbox.config.tsx`.
+
 ## Custom editor
 
 ```tsx

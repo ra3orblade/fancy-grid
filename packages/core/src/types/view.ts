@@ -145,6 +145,30 @@ export interface CustomViewConfig<TRecord = any> {
 	render: (view: ViewState, ctx: GridCtx<TRecord>) => ReactNode;
 }
 
+/** What a record renderer knows about the record's row or card. */
+export interface RecordRenderState {
+	selected: boolean;
+	/** It holds the active cell. */
+	active: boolean;
+}
+
+/**
+ * Draws a list row's or card's content. Selection, the active state, drag
+ * and keyboard navigation stay with the grid around it.
+ */
+export type RecordRender<TRecord = any> = (
+	record: TRecord,
+	ctx: GridCtx<TRecord>,
+	state: RecordRenderState
+) => ReactNode;
+
+/** A host drawing of the records of a card layout (list rows, or board and gallery cards). */
+export interface RecordViewConfig<TRecord = any> {
+	render?: RecordRender<TRecord>;
+	/** Height to assume before a drawn record is measured. Default: the layout's own estimate. */
+	estimateHeight?: (record: TRecord) => number;
+}
+
 /** Developer-side options of the chart layout. */
 export interface ChartViewConfig<TRecord = any> {
 	/** Makes `ChartKind.Custom` available: charts of that kind render through it. */
@@ -168,6 +192,10 @@ export interface GraphViewConfig {
 }
 
 export interface ViewsConfig<TRecord = any> {
+	/** List rows drawn by the host. */
+	list?: RecordViewConfig<TRecord>;
+	/** Board and gallery cards drawn by the host. */
+	cards?: RecordViewConfig<TRecord>;
 	chart?: ChartViewConfig<TRecord>;
 	graph?: GraphViewConfig;
 	/**

@@ -46,13 +46,21 @@ export function GalleryView<TRecord = any>() {
 	const rows = useMemo(() => cardRows(lines, perRow), [lines, perRow]);
 	// Cards grow with what they show, so rows are measured rather than assumed.
 	const estimate = 72 + Math.min(columns.length, 6) * 24 + (cover ? 120 : 0);
+	const host = store.config.views?.cards;
 
 	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
 	const scroll = useRowScroll(store, scrollerRef, bodyRef);
 	const virtualizer = useVirtualizer({
 		...scroll.options,
 		count: rows.length,
-		estimateSize: (i) => (rows[i]!.cards ? estimate + GAP : LINE_HEIGHT),
+		estimateSize: (i) => {
+			const row = rows[i]!;
+			if (!row.cards) return LINE_HEIGHT;
+			const own = host?.estimateHeight
+				? Math.max(...row.cards.map((c) => host.estimateHeight!(c.record)))
+				: estimate;
+			return own + GAP;
+		},
 		getItemKey: (i) => rows[i]!.id,
 		overscan: 4,
 		paddingStart: PADDING - GAP / 2,
@@ -151,6 +159,7 @@ export function GalleryView<TRecord = any>() {
 														selected={selected.has(line.recordId)}
 														className={rowClassName?.(line.record, store.ctx)}
 														cover={cover}
+														render={host?.render}
 														dragging={dnd.ids.includes(line.recordId)}
 														drop={
 															dnd.valid && dnd.lineId === line.id ? dnd.edge : undefined

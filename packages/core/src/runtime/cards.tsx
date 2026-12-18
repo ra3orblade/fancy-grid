@@ -7,7 +7,15 @@
  */
 
 import clsx from 'clsx';
-import { type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject, memo, useEffect, useRef } from 'react';
+import {
+	type CSSProperties,
+	type MouseEvent as ReactMouseEvent,
+	type RefObject,
+	memo,
+	useCallback,
+	useEffect,
+	useRef,
+} from 'react';
 import { coverUrl } from '../engine/cards';
 import type { ColumnLayout } from '../engine/columns';
 import type { Line, RecordLine } from '../engine/lines';
@@ -24,6 +32,7 @@ import {
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
+import type { RecordRender } from '../types/view';
 import { renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf, isEditor } from './cells/util';
@@ -98,6 +107,12 @@ export interface CardProps<TRecord> {
 	/** Edge a dragged card would be dropped at. */
 	drop?: InsertPlacement;
 	style?: CSSProperties;
+	/** Host drawing of the content (`views.list` / `views.cards`). */
+	render?: RecordRender<TRecord>;
+	/** The virtualiser's measuring ref, for layouts whose rows are measured. */
+	measure?: (el: HTMLElement | null) => void;
+	/** Position among the virtualised items, for `measure`. */
+	index?: number;
 }
 
 function CardInner<TRecord>(p: CardProps<TRecord>) {
@@ -120,10 +135,22 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 	);
 	const showOpen =
 		rowOpen.enabled && rowOpen.trigger === RowOpenTrigger.Button && !!store.config.lifecycle?.onRecordOpen;
+	const { measure } = p;
+	const dndRef = dnd.ref;
+	const ref = useCallback(
+		(el: HTMLElement | null) => {
+			dndRef(el);
+			measure?.(el);
+		},
+		[dndRef, measure]
+	);
+	// A host drawing has no fields: the active cell points at the content instead.
+	const activeColumn = p.activeKey === null ? undefined : columns.find((c) => c.key === p.activeKey);
 
 	return (
 		<div
-			ref={dnd.ref}
+			ref={ref}
+			data-index={p.index}
 			{...dnd.listeners}
 			role="row"
 			aria-rowindex={line.recordIndex + 1}
@@ -138,7 +165,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			data-drop={p.drop}
 			data-openable={store.opensOnClick || undefined}
 		>
-			{p.cover ? (
+			{p.render ? null : p.cover ? (
 				<div className="fg-card-cover" aria-hidden="true">
 					{src ? <img src={src} alt="" loading="lazy" draggable={false} /> : null}
 				</div>
@@ -160,8 +187,20 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 					) : null}
 				</span>
 			) : null}
-			<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
-			<div className="fg-card-fields">{columns.map((c) => (c === titleColumn ? null : field(c)))}</div>
+			{p.render ? (
+				<div
+					className="fg-card-content"
+					role="gridcell"
+					id={activeColumn ? cellDomId(p.idPrefix, line.recordIndex, activeColumn.index) : undefined}
+				>
+					{p.render(line.record, store.ctx, { selected: p.selected, active: p.activeKey !== null })}
+				</div>
+			) : (
+				<>
+					<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
+					<div className="fg-card-fields">{columns.map((c) => (c === titleColumn ? null : field(c)))}</div>
+				</>
+			)}
 			{showOpen ? (
 				<button
 					type="button"

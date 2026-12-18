@@ -505,6 +505,35 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Host-drawn rows and cards (views.list.render, views.cards.render) ──
+{
+	const page = await open('inbox');
+	const rowsInfo = await page.$$eval('.fg-list-row', (l) =>
+		l
+			.slice(0, 6)
+			.map((el) => ({ drawn: !!el.querySelector('.message'), h: Math.round(el.getBoundingClientRect().height) }))
+	);
+	expect(
+		'inbox: rows are drawn by the host',
+		rowsInfo.every((r) => r.drawn),
+		true
+	);
+	expect('inbox: rows are measured to their content', new Set(rowsInfo.map((r) => r.h)).size, (n) => n > 1);
+	expect('inbox: rows are still virtualised', await page.$$eval('.fg-list-row', (l) => l.length), (n) => n < 60);
+	await page.click('.fg-list-row[data-line] .message');
+	await page.keyboard.press('ArrowDown');
+	await sleep(100);
+	expect(
+		'inbox: arrows move the active row',
+		await page.$$eval('.fg-list-row[data-active] .message', (l) => l.length),
+		1
+	);
+	await page.click('.fg-tab:not([data-active])');
+	await page.waitForSelector('.fg-gallery .fg-card');
+	expect('inbox: gallery cards are drawn by the host', !!(await page.$('.fg-gallery .fg-card .message-card')), true);
+	await page.close();
+}
+
 // ── A grid inside a page: auto height, flex and pinned columns ─────────
 {
 	const page = await open('embedded');

@@ -19,6 +19,7 @@ import {
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
 import type { PropertySpec } from '../types/property';
+import { BoardView } from './board-view';
 import { FancyGrid } from './full';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
@@ -600,5 +601,69 @@ describe('a store source under polling', () => {
 		expect(records().every((r, i) => r === before[i])).toBe(true);
 		poll((t) => (t.id === 'c' ? { ...t, name: 'Changed' } : t));
 		expect(renders).toEqual(['c']);
+	});
+});
+
+describe('host record renderers', () => {
+	const drawn = (
+		record: { id: string; name: string },
+		_ctx: unknown,
+		state: { selected: boolean; active: boolean }
+	) => (
+		<span className="mine" data-selected={state.selected || undefined} data-active={state.active || undefined}>
+			{record.name}
+		</span>
+	);
+
+	it('draw list rows, keeping selection, focus and measured heights with the grid', () => {
+		const { store } = makeStore({
+			views: {
+				list: { render: drawn, estimateHeight: () => 64 },
+				initial: [{ id: 'v', name: 'V', kind: ViewKind.List }],
+			},
+		});
+		const el = render(withStore(store, <ListView />));
+		const first = el.querySelector<HTMLElement>('.fg-list-row')!;
+		expect(first.querySelector('.fg-card-content .mine')!.textContent).toBe(tasks[0]!.name);
+		expect(first.querySelector('.fg-card-fields')).toBeNull();
+		// Measured, not fixed: no inline height, and the body follows the drawn rows
+		// (the test DOM makes every element 100px tall) rather than the 64px estimate.
+		expect(first.style.height).toBe('');
+		expect(el.querySelector<HTMLElement>('.fg-body')!.style.height).toBe(
+			`${100 * tasks.length + DEFAULT_METRICS.addRowHeight}px`
+		);
+		act(() => store.setActiveCell({ recordId: 'a', key: 'name' }));
+		act(() => store.toggleSelection('a'));
+		const mine = el.querySelector<HTMLElement>('.fg-list-row .mine')!;
+		expect([mine.dataset.selected, mine.dataset.active]).toEqual(['true', 'true']);
+		// aria-activedescendant points at the drawn content.
+		const id = el.querySelector('.fg-list')!.getAttribute('aria-activedescendant');
+		expect(id && el.querySelector(`#${id}`)!.classList.contains('fg-card-content')).toBe(true);
+	});
+
+	it('draw board cards, with the checkbox kept by the grid', () => {
+		const { store } = makeStore({
+			views: {
+				cards: { render: drawn },
+				initial: [
+					{
+						id: 'b',
+						name: 'B',
+						kind: ViewKind.Board,
+						groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
+					},
+				],
+			},
+		});
+		const el = render(withStore(store, <BoardView />));
+		const card = el.querySelector<HTMLElement>('.fg-board .fg-card')!;
+		expect(card.querySelector('.fg-card-content .mine')).not.toBeNull();
+		expect(card.querySelector('.fg-card-check')).not.toBeNull();
+		expect(card.querySelector('.fg-card-title')).toBeNull();
+	});
+
+	it('leave the grid layout alone', () => {
+		const { el } = mount({ views: { list: { render: drawn }, cards: { render: drawn } } });
+		expect(el.querySelector('.mine')).toBeNull();
 	});
 });
