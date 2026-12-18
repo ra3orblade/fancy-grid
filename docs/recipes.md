@@ -140,6 +140,34 @@ Groups of your own come from `group.getGroupId`; `getLabel` names them and `comp
 
 A remote source receives the span as `GridQuery.dateBucket`. Relative span names are locale keys (`relativeSpan.today`, …).
 
+## Adding, retyping and deleting properties
+
+```tsx
+const [properties, setProperties] = useState(initialProperties);
+<FancyGrid
+	config={{
+		...config,
+		properties,
+		lifecycle: {
+			onPropertyCreate: ({ name, kind }) => {
+				const key = newKey();
+				setProperties((list) => [...list, { key, name, kind }]);
+				return key;
+			},
+			onPropertyChangeKind: (key, kind) => setProperties((list) => list.map((p) => (p.key === key ? { ...p, kind } : p))),
+			onPropertyDelete: (key) => setProperties((list) => list.filter((p) => p.key !== key)),
+		},
+	}}
+/>
+```
+
+The grid never owns the schema. It asks the host, and the host passes new `properties` in. Each action appears only where its hook is set:
+- **Create:** "New property" closes the list of properties (the "+" column), and "Insert right" sits in the column menu. Both open `GridMenu.PropertyCreate`, a name and a kind. You can replace that menu through `menus[GridMenu.PropertyCreate]`.
+- **Change kind:** "Type" in the column menu opens `GridMenu.PropertyKind`.
+- **Delete:** "Delete property" is in the column menu. The primary property cannot be deleted.
+
+`onPropertyCreate` may be async. When it returns the new key, the grid shows that column right of its anchor in the current view, now or when the new properties arrive. Any change to `properties` updates every view: new properties join the end (hidden in a view that lists its own columns), and removed ones leave. `features.propertyEditing: { kinds }` limits the kinds offered; `false` turns all of this off.
+
 ## Calendar
 
 ```ts

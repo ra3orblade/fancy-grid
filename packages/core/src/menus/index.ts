@@ -11,6 +11,7 @@ import {
 	calendarDayMenu,
 	groupMenu,
 	propertyEditMenu,
+	propertyKindMenu,
 	propertyListMenu,
 	rowContextMenu,
 } from './actions';
@@ -21,6 +22,7 @@ import {
 	cellSelectMenu,
 	filterMenu,
 	filterValueMenu,
+	propertyCreateMenu,
 	sortMenu,
 	viewSettingsMenu,
 } from './editors';
@@ -32,6 +34,8 @@ export const defaultMenus: Record<GridMenu, MenuConfig<any, any, any>> = {
 	[GridMenu.CellDate]: cellDateMenu,
 	[GridMenu.PropertyEdit]: propertyEditMenu,
 	[GridMenu.PropertyList]: propertyListMenu,
+	[GridMenu.PropertyCreate]: propertyCreateMenu,
+	[GridMenu.PropertyKind]: propertyKindMenu,
 	[GridMenu.Filter]: filterMenu,
 	[GridMenu.FilterValue]: filterValueMenu,
 	[GridMenu.Sort]: sortMenu,

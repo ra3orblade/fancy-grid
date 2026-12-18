@@ -19,7 +19,7 @@ import { arrayMove } from '../engine/columns';
 import { conditionsFor } from '../engine/filter';
 import { canGroupBy, canLane, groupSpecOf } from '../engine/group';
 import { uid } from '../engine/view';
-import { iconParam, propertyIcon } from '../runtime/icons';
+import { KIND_ICONS, iconParam, propertyIcon } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
 import type { GridCtx } from '../types/context';
 import {
@@ -181,10 +181,61 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 				run: (g) => g.updateColumn(key, { visible: false }),
 			});
 		}
-		if (items.length && layout.length) items.push(divider('d1'));
-		return [...items, ...layout];
+		// Changes to the property itself, for every view: through the host's hooks.
+		const edit: ActionItem[] = [];
+		if (store.canChangePropertyKind(key)) {
+			edit.push({
+				id: 'kind',
+				name: t('propertyType'),
+				icon: iconParam(grid.config.icons, KIND_ICONS[property.kind]),
+				caption: t(`propertyKind.${property.kind}`),
+				run: () => store.openMenu(GridMenu.PropertyKind, store.headElement(key), { key }),
+			});
+		}
+		if (store.canCreateProperty) {
+			edit.push({
+				id: 'insert-right',
+				name: t('insertPropertyRight'),
+				icon: iconParam(grid.config.icons, GridIcon.Add),
+				run: () => store.openMenu(GridMenu.PropertyCreate, store.headElement(key), { afterKey: key }),
+			});
+		}
+		if (store.canDeleteProperty(key)) {
+			edit.push({
+				id: 'delete-property',
+				name: t('deleteProperty'),
+				icon: iconParam(grid.config.icons, GridIcon.Delete),
+				danger: true,
+				run: () => void store.deleteProperty(key),
+			});
+		}
+		const out: ActionItem[] = [];
+		for (const [i, part] of [items, layout, edit].filter((p) => p.length).entries()) {
+			if (i) out.push(divider(`d${i}`));
+			out.push(...part);
+		}
+		return out;
 	},
 	{ width: 248 }
+);
+
+// ── Property kind picker ────────────────────────────────────────────────
+
+export const propertyKindMenu = actionMenu<PropertyData>(
+	GridMenu.PropertyKind,
+	({ grid, key }) => {
+		const store = storeOf(grid);
+		const property = grid.getProperty(key);
+		if (!property) return [];
+		return store.features.propertyEditing.kinds.map((kind) => ({
+			id: kind,
+			name: grid.t(`propertyKind.${kind}`),
+			icon: iconParam(grid.config.icons, KIND_ICONS[kind]),
+			checked: property.kind === kind,
+			run: () => void store.changePropertyKind(key, kind),
+		}));
+	},
+	{ width: 220, title: ({ grid }) => grid.t('propertyType') }
 );
 
 // ── Aggregate picker ────────────────────────────────────────────────────
@@ -386,14 +437,29 @@ interface PropertyItem {
 	divider?: boolean;
 	/** The switch that shows the filter row (`features.filterRow`). */
 	filterRow?: boolean;
+	/** Opens `GridMenu.PropertyCreate`. */
+	create?: boolean;
 }
 
 /** Entries after the properties: a divider and the filter-row switch, when the grid has a filter row. */
 function propertyListExtras(grid: GridMenuData['grid']): PropertyItem[] {
 	const store = storeOf(grid);
-	if (!store.features.filterRow.enabled || grid.view.kind !== ViewKind.Grid) return [];
 	const base = { visible: false, primary: false };
+	const create: PropertyItem[] = store.canCreateProperty
+		? [
+				{ ...base, id: 'fg-divider-create', name: '', divider: true },
+				{
+					...base,
+					id: 'fg-create',
+					name: grid.t('newProperty'),
+					icon: iconParam(grid.config.icons, GridIcon.Add, 14),
+					create: true,
+				},
+			]
+		: [];
+	if (!store.features.filterRow.enabled || grid.view.kind !== ViewKind.Grid) return create;
 	return [
+		...create,
 		{ ...base, id: 'fg-divider', name: '', divider: true },
 		{
 			...base,
@@ -438,6 +504,18 @@ export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = def
 		},
 		rows: [
 			{ kind: RowKind.Divider, match: (it) => !!it.divider },
+			{
+				kind: RowKind.Item,
+				match: (it) => !!it.create,
+				name: (it) => it.name,
+				icon: (it) => it.icon,
+				onClick: (_, e, ctx) => {
+					// Open where this menu was: its row goes away with it.
+					const rect = (e.currentTarget as Element | null)?.getBoundingClientRect() ?? null;
+					ctx.close();
+					storeOf((ctx.data as GridMenuData).grid).openMenu(GridMenu.PropertyCreate, rect);
+				},
+			},
 			{
 				kind: RowKind.Switch,
 				match: (it) => !!it.filterRow,

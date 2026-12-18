@@ -852,6 +852,57 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Properties added, retyped and deleted from the grid (lifecycle hooks) ──
+{
+	const page = await open('tasks');
+	page.on('dialog', (d) => d.accept());
+	const names = () => page.$$eval('.fg-head-cell .fg-head-name', (l) => l.map((e) => e.textContent));
+	const row = (label) =>
+		page.evaluate(
+			(l) => [...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim().startsWith(l)).click(),
+			label
+		);
+	const columnMenu = async (name) => {
+		const key = await page.$$eval(
+			'.fg-head-cell',
+			(l, n) => l.find((e) => e.querySelector('.fg-head-name')?.textContent === n)?.dataset.key,
+			name
+		);
+		await page.click(`.fg-head-cell[data-key="${key}"]`, { button: 'right' });
+		await page.waitForSelector('.fm-row');
+	};
+	await columnMenu('Status');
+	await row('Insert right');
+	await page.waitForSelector('.fg-menu-option');
+	await page.keyboard.type('Budget');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-menu-option')].find((o) => o.textContent.trim() === 'Number').click()
+	);
+	await sleep(250);
+	const after = await names();
+	expect('properties: a new one shows right of its anchor', after[after.indexOf('Status') + 1], 'Budget');
+	await columnMenu('Budget');
+	expect(
+		'properties: the menu names the kind',
+		(await menuRows(page)).find((r) => r.startsWith('Type')),
+		'TypeNumber'
+	);
+	await row('Type');
+	await page.waitForSelector('.fm-row');
+	await row('Checkbox');
+	await sleep(250);
+	await columnMenu('Budget');
+	expect(
+		'properties: the kind changes',
+		(await menuRows(page)).find((r) => r.startsWith('Type')),
+		'TypeCheckbox'
+	);
+	await row('Delete property');
+	await sleep(250);
+	expect('properties: a deleted one leaves', (await names()).includes('Budget'), false);
+	await page.close();
+}
+
 // ── Rows open in place (views.expansion) ─────────────────────────────
 {
 	const page = await open('tasks');

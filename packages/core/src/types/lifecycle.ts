@@ -5,6 +5,7 @@
 import type { ShortcutBinding } from '@react-fancy-menus/core/types';
 import type { KeyboardEvent } from 'react';
 import type { AnalyticsEvent, CellAddress, CellRange, GridCtx } from './context';
+import type { PropertyKind } from './enums';
 import type { RecordPatch } from './source';
 import type { ViewState } from './view';
 
@@ -14,6 +15,15 @@ export interface DropTarget {
 	groupId?: string;
 	/** Board lane (`GroupByState.laneKey`). */
 	laneId?: string;
+}
+
+/** What the grid asks for when the user adds a property (`lifecycle.onPropertyCreate`). */
+export interface PropertyCreateRequest {
+	/** Name typed in `GridMenu.PropertyCreate`. */
+	name: string;
+	kind: PropertyKind;
+	/** Column the new one goes after, in the current view. Unset: at the end. */
+	afterKey?: string;
 }
 
 export interface LifecycleConfig<TRecord = any> {
@@ -56,6 +66,20 @@ export interface LifecycleConfig<TRecord = any> {
 	 * rows while `features.rowOpen.trigger` is `RowClick`. See `currentRecordId`.
 	 */
 	onCurrentRecordChange?: (id: string | null, ctx: GridCtx<TRecord>) => void;
+	/**
+	 * The user asked for a new property. Add it to `properties` and return its
+	 * key: the grid shows it in the current view after `request.afterKey`,
+	 * now or once the new `properties` arrive. Without this hook nothing
+	 * offers to add a property.
+	 */
+	onPropertyCreate?: (
+		request: PropertyCreateRequest,
+		ctx: GridCtx<TRecord>
+	) => string | void | Promise<string | void>;
+	/** The user picked another kind for a property (`GridMenu.PropertyKind`). Pass the changed `properties` in. */
+	onPropertyChangeKind?: (key: string, kind: PropertyKind, ctx: GridCtx<TRecord>) => void | Promise<void>;
+	/** The user deleted a property from its menu. Ask to confirm if you need to, then pass the new `properties` in. */
+	onPropertyDelete?: (key: string, ctx: GridCtx<TRecord>) => void | Promise<void>;
 	onRangeChange?: (range: CellRange | null, ctx: GridCtx<TRecord>) => void;
 	onViewChange?: (view: ViewState, ctx: GridCtx<TRecord>) => void;
 	onError?: (error: unknown, ctx: GridCtx<TRecord>) => void;

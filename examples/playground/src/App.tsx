@@ -14,7 +14,7 @@ import { remoteGrid } from './examples/remote.config';
 import remoteSource from './examples/remote.config.tsx?raw';
 import { StaticPage, staticGrid } from './examples/static.config';
 import staticSource from './examples/static.config.tsx?raw';
-import { tasksGrid } from './examples/tasks.config';
+import { TasksGrid, tasksGrid } from './examples/tasks.config';
 import tasksSource from './examples/tasks.config.tsx?raw';
 
 const examples: Array<{
@@ -25,8 +25,17 @@ const examples: Array<{
 	config: GridConfig<any>;
 	/** Page around the grid, for examples that show it embedded. */
 	Page?: (props: { children: ReactNode }) => ReactNode;
+	/** Renders the grid itself, for examples whose config changes at runtime. */
+	Grid?: () => ReactNode;
 }> = [
-	{ id: 'tasks', label: 'Tasks (in memory)', file: 'tasks.config.tsx', source: tasksSource, config: tasksGrid },
+	{
+		id: 'tasks',
+		label: 'Tasks (in memory)',
+		file: 'tasks.config.tsx',
+		source: tasksSource,
+		config: tasksGrid,
+		Grid: TasksGrid,
+	},
 	{ id: 'remote', label: '100k rows (remote)', file: 'remote.config.tsx', source: remoteSource, config: remoteGrid },
 	{ id: 'mobx', label: 'MobX store', file: 'mobx.config.tsx', source: mobxSource, config: mobxGrid },
 	{ id: 'query', label: 'TanStack Query', file: 'query.config.tsx', source: querySource, config: queryGrid },
@@ -58,6 +67,11 @@ export default function App() {
 	const [code, setCode] = useState(false);
 	const [copied, setCopied] = useState(false);
 	const example = examples.find((e) => e.id === id) ?? examples[0]!;
+	const grid = example.Grid ? (
+		<example.Grid key={example.id} />
+	) : (
+		<FancyGrid key={example.id} config={example.config} />
+	);
 
 	useEffect(() => {
 		document.documentElement.classList.toggle('dark', dark);
@@ -96,13 +110,7 @@ export default function App() {
 				</button>
 			</header>
 			<main className="app-main">
-				{example.Page ? (
-					<example.Page>
-						<FancyGrid key={example.id} config={example.config} />
-					</example.Page>
-				) : (
-					<FancyGrid key={example.id} config={example.config} />
-				)}
+				{example.Page ? <example.Page>{grid}</example.Page> : grid}
 				{code ? (
 					<aside className="app-code" aria-label={`Source of ${example.label}`}>
 						<header>

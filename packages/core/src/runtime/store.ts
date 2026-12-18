@@ -50,6 +50,7 @@ import {
 	customViewOf,
 	customViews,
 	normalizeCalendar,
+	normalizeProperties,
 	normalizeTimeline,
 	normalizeView,
 	normalizeViews,
@@ -71,6 +72,7 @@ import {
 	InsertPlacement,
 	LineKind,
 	NavDirection,
+	PropertyKind,
 	RowHeight,
 	RowOpenTrigger,
 	SelectionMode,
@@ -80,6 +82,7 @@ import {
 	ViewKind,
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
+import type { PropertyCreateRequest } from '../types/lifecycle';
 import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
@@ -356,6 +359,7 @@ export class GridStore<TRecord = any> {
 		let reload = false;
 		if (config.properties !== prev.properties) {
 			this.propMap = propertyMap(config.properties);
+			this.syncViewProperties();
 			reload = true;
 		}
 		// New context values change what context-bound rules ask for.
@@ -494,7 +498,7 @@ export class GridStore<TRecord = any> {
 			this.propMap,
 			this.features.frozen.enabled ? view.frozenCount : 0,
 			this.metrics.columnWidth,
-			this.features.columnVisibility ? this.metrics.tailWidth : 0,
+			this.features.columnVisibility || this.canCreateProperty ? this.metrics.tailWidth : 0,
 			this.space
 		);
 	}
@@ -1000,6 +1004,96 @@ export class GridStore<TRecord = any> {
 		const from = this.state.views.findIndex((v) => v.id === id);
 		if (from !== -1) this.commitViews(arrayMove(this.state.views, from, toIndex));
 	};
+
+	// ── Properties ──────────────────────────────────────────────────────
+
+	/** A property the user just added, to show once `properties` has it. */
+	private pendingColumn: { key: string; afterKey?: string; viewId: string } | null = null;
+
+	get canCreateProperty(): boolean {
+		return this.features.propertyEditing.enabled && !!this.config.lifecycle?.onPropertyCreate;
+	}
+
+	canChangePropertyKind(key: string): boolean {
+		const property = this.propMap.get(key);
+		return (
+			!!property &&
+			property.kind !== PropertyKind.Custom &&
+			this.features.propertyEditing.enabled &&
+			!!this.config.lifecycle?.onPropertyChangeKind
+		);
+	}
+
+	/** The primary property stays: every record needs a title. */
+	canDeleteProperty(key: string): boolean {
+		const property = this.propMap.get(key);
+		return (
+			!!property &&
+			!property.primary &&
+			this.features.propertyEditing.enabled &&
+			!!this.config.lifecycle?.onPropertyDelete
+		);
+	}
+
+	/** Ask the host for a new property, and show it after `afterKey` in this view. */
+	createProperty = async (request: PropertyCreateRequest): Promise<void> => {
+		const hook = this.config.lifecycle?.onPropertyCreate;
+		if (!hook || !this.canCreateProperty) return;
+		const viewId = this.view.id;
+		try {
+			const key = await hook(request, this.ctx);
+			if (!key) return;
+			this.pendingColumn = { key, afterKey: request.afterKey, viewId };
+			// The host may already have passed the new properties in.
+			if (this.propMap.has(key)) this.syncViewProperties();
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	changePropertyKind = async (key: string, kind: PropertyKind): Promise<void> => {
+		if (!this.canChangePropertyKind(key) || this.propMap.get(key)!.kind === kind) return;
+		try {
+			await this.config.lifecycle!.onPropertyChangeKind!(key, kind, this.ctx);
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	deleteProperty = async (key: string): Promise<void> => {
+		if (!this.canDeleteProperty(key)) return;
+		try {
+			await this.config.lifecycle!.onPropertyDelete!(key, this.ctx);
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	/**
+	 * Bring every view's columns in line with `properties`: new ones join the
+	 * end (hidden in a view that lists its own), removed ones leave. A property
+	 * the user just added shows in the view it came from, after its anchor.
+	 */
+	private syncViewProperties(): void {
+		const pending = this.pendingColumn && this.propMap.has(this.pendingColumn.key) ? this.pendingColumn : null;
+		if (pending) this.pendingColumn = null;
+		let changed = false;
+		const views = this.state.views.map((view) => {
+			let properties = normalizeProperties(view.properties, this.config.properties, this.metrics.columnWidth);
+			if (pending?.viewId === view.id) {
+				const entry = properties.find((p) => p.key === pending.key);
+				if (entry) {
+					properties = properties.filter((p) => p.key !== pending.key);
+					const after = pending.afterKey ? properties.findIndex((p) => p.key === pending.afterKey) : -1;
+					properties.splice(after === -1 ? properties.length : after + 1, 0, { ...entry, visible: true });
+				}
+			}
+			if (JSON.stringify(properties) === JSON.stringify(view.properties)) return view;
+			changed = true;
+			return { ...view, properties };
+		});
+		if (changed) this.commitViews(views);
+	}
 
 	// ── Columns ─────────────────────────────────────────────────────────
 

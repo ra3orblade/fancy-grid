@@ -25,8 +25,15 @@ import {
 	ViewKind,
 } from '../types/enums';
 import type { FilterGroup } from '../types/view';
-import { aggregateMenu, groupMenu, propertyEditMenu, propertyListMenu, rowContextMenu } from './actions';
-import { cellSelectMenu, filterMenu, filterValueMenu, sortMenu, viewSettingsMenu } from './editors';
+import {
+	aggregateMenu,
+	groupMenu,
+	propertyEditMenu,
+	propertyKindMenu,
+	propertyListMenu,
+	rowContextMenu,
+} from './actions';
+import { cellSelectMenu, filterMenu, filterValueMenu, propertyCreateMenu, sortMenu, viewSettingsMenu } from './editors';
 import { type ActionItem, defaultMenus, gridMenus } from './index';
 
 afterEach(cleanup);
@@ -887,5 +894,108 @@ describe('chart and graph settings', () => {
 		cleanup();
 		const off = openFor(ViewKind.Timeline, { properties: props, features: { grouping: false } });
 		expect(select(off.el, 'Sections by')).toBeNull();
+	});
+});
+
+describe('property editing (lifecycle hooks)', () => {
+	const hooks = () => ({
+		onPropertyCreate: vi.fn((_request: unknown): string | undefined => 'estimate'),
+		onPropertyChangeKind: vi.fn(),
+		onPropertyDelete: vi.fn(),
+	});
+
+	it('offers nothing without hooks, and only what the hooks allow with them', () => {
+		const bare = makeStore();
+		expect(idsOf(items(propertyEditMenu, bare, { key: 'points' }))).not.toContain('kind');
+		expect(bare.store.canCreateProperty).toBe(false);
+		const list = (made: Made) =>
+			(items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<{ id: string }>).map(
+				(i) => i.id
+			);
+		expect(list(bare)).not.toContain('fg-create');
+
+		const lifecycle = hooks();
+		const made = makeStore({ lifecycle });
+		expect(idsOf(items(propertyEditMenu, made, { key: 'points' })).slice(-3)).toEqual([
+			'kind',
+			'insert-right',
+			'delete-property',
+		]);
+		// The title stays.
+		expect(idsOf(items(propertyEditMenu, made, { key: 'name' }))).not.toContain('delete-property');
+		expect(list(made)).toContain('fg-create');
+		// Turned off, the hooks are not offered.
+		const off = makeStore({ lifecycle, features: { propertyEditing: false } });
+		expect(idsOf(items(propertyEditMenu, off, { key: 'points' }))).not.toContain('kind');
+		expect(list(off)).not.toContain('fg-create');
+	});
+
+	it('changes a kind and deletes through the hooks', async () => {
+		const lifecycle = hooks();
+		const made = makeStore({
+			lifecycle,
+			features: { propertyEditing: { kinds: [PropertyKind.Text, PropertyKind.Number] } },
+		});
+		const kinds = items(propertyKindMenu, made, { key: 'points' });
+		expect(kinds.map((k) => [k.id, k.name, !!k.checked])).toEqual([
+			[PropertyKind.Text, 'Text', false],
+			[PropertyKind.Number, 'Number', true],
+		]);
+		run(kinds, PropertyKind.Text, made);
+		run(items(propertyEditMenu, made, { key: 'points' }), 'delete-property', made);
+		await act(async () => {});
+		expect(lifecycle.onPropertyChangeKind.mock.calls[0]!.slice(0, 2)).toEqual(['points', PropertyKind.Text]);
+		expect(lifecycle.onPropertyDelete.mock.calls[0]![0]).toBe('points');
+	});
+
+	it('creates a property from a name and a kind, and shows it after its anchor once it arrives', async () => {
+		const lifecycle = hooks();
+		const made = makeStore({ lifecycle });
+		const { el, close } = body(propertyCreateMenu, made, { afterKey: 'status' });
+		change(el.querySelector('input'), 'Estimate');
+		click(byText(el, '.fg-menu-option', 'Number'));
+		await act(async () => {});
+		expect(close).toHaveBeenCalled();
+		expect(lifecycle.onPropertyCreate.mock.calls[0]![0]).toEqual({
+			name: 'Estimate',
+			kind: PropertyKind.Number,
+			afterKey: 'status',
+		});
+		// The host passes the new property in afterwards.
+		const columns = () => made.store.view.properties.map((p) => `${p.key}${p.visible ? '' : '-'}`);
+		expect(columns()).not.toContain('estimate');
+		act(() =>
+			made.store.setConfig({
+				...made.store.config,
+				properties: [
+					...made.store.config.properties,
+					{ key: 'estimate', kind: PropertyKind.Number, name: 'Estimate' },
+				],
+			})
+		);
+		expect(columns()).toEqual(['name', 'status', 'estimate', 'tags', 'points', 'due', 'done']);
+		// Removed from properties, it leaves the view.
+		act(() =>
+			made.store.setConfig({
+				...made.store.config,
+				properties: made.store.config.properties.filter((p) => p.key !== 'status'),
+			})
+		);
+		expect(columns()).toEqual(['name', 'estimate', 'tags', 'points', 'due', 'done']);
+	});
+
+	it('lets Enter create with the highlighted kind and an empty name fall back to the kind', async () => {
+		const lifecycle = hooks();
+		lifecycle.onPropertyCreate.mockReturnValue(undefined);
+		const made = makeStore({ lifecycle });
+		const { el } = body(propertyCreateMenu, made);
+		press(el.querySelector('input'), 'ArrowDown');
+		press(el.querySelector('input'), 'Enter');
+		await act(async () => {});
+		expect(lifecycle.onPropertyCreate.mock.calls[0]![0]).toEqual({
+			name: 'Long text',
+			kind: PropertyKind.LongText,
+			afterKey: undefined,
+		});
 	});
 });

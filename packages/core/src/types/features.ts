@@ -129,12 +129,23 @@ export interface ExternalDragOptions {
 	accept?: string[];
 }
 
+export interface PropertyEditingOptions {
+	/** Kinds offered for a new property or a change of kind. Default every kind but `Custom`, which needs a renderer. */
+	kinds?: PropertyKind[];
+}
+
 export interface FeaturesConfig {
 	columnResize?: Feature;
 	columnReorder?: Feature;
 	columnVisibility?: Feature;
 	/** Rename a column for one view (`ViewProperty.label`), from its menu. Default on. */
 	columnRename?: Feature;
+	/**
+	 * Add, retype and delete properties from the grid. Default on; each
+	 * action shows only where its lifecycle hook is set
+	 * (`onPropertyCreate`, `onPropertyChangeKind`, `onPropertyDelete`).
+	 */
+	propertyEditing?: Feature<PropertyEditingOptions>;
 	frozen?: Feature<FrozenOptions>;
 	stickyHeader?: Feature;
 	rowSelection?: Feature<RowSelectionOptions>;

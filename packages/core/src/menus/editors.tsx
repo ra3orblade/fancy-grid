@@ -26,7 +26,7 @@ import {
 	updateFilterNode,
 } from '../engine/view';
 import { Tag } from '../runtime/cells/display';
-import { Glyph, type IconSet } from '../runtime/icons';
+import { Glyph, type IconSet, KIND_ICONS } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
 import {
 	type AggregateKind,
@@ -1543,6 +1543,66 @@ export const sortMenu = customMenu<GridMenuData>(GridMenu.Sort, (data) => <SortB
 	position: { horizontal: Horizontal.Right },
 	refocus: false,
 });
+// ── New property ────────────────────────────────────────────────────────
+
+interface PropertyCreateData extends GridMenuData {
+	/** Column the new one goes after. Unset: at the end. */
+	afterKey?: string;
+}
+
+function PropertyCreateBody({ data, menu }: { data: PropertyCreateData; menu: MenuCtx<PropertyCreateData> }) {
+	const store = useMenuGrid(data.grid);
+	const icons = store.config.icons;
+	const kinds = store.features.propertyEditing.kinds;
+	const [name, setName] = useState('');
+	const input = useAutoFocus<HTMLInputElement>();
+	const create = (index: number) => {
+		const kind = kinds[index];
+		if (!kind) return;
+		menu.close();
+		void store.createProperty({
+			name: name.trim() || store.t(`propertyKind.${kind}`),
+			kind,
+			afterKey: data.afterKey,
+		});
+	};
+	const list = useListKeys(kinds.length, create);
+	return (
+		<div className="fg-menu-section">
+			<input
+				ref={input}
+				className="fg-menu-input"
+				aria-label={store.t('propertyName')}
+				placeholder={store.t('propertyName')}
+				value={name}
+				onChange={(e) => setName(e.target.value)}
+				onKeyDown={list.onKeyDown}
+			/>
+			<div className="fg-menu-hint">{store.t('propertyType')}</div>
+			<div role="listbox" aria-label={store.t('propertyType')}>
+				{kinds.map((kind, i) => (
+					<Option
+						key={kind}
+						icons={icons}
+						active={i === list.active}
+						onHover={() => list.setActive(i)}
+						onClick={() => create(i)}
+					>
+						<Glyph icons={icons} name={KIND_ICONS[kind]} size={14} />
+						<span>{store.t(`propertyKind.${kind}`)}</span>
+					</Option>
+				))}
+			</div>
+		</div>
+	);
+}
+
+export const propertyCreateMenu = customMenu<PropertyCreateData>(
+	GridMenu.PropertyCreate,
+	(data, menu) => <PropertyCreateBody data={data} menu={menu} />,
+	{ width: 240 }
+);
+
 export const viewSettingsMenu = customMenu<ViewData>(
 	GridMenu.ViewSettings,
 	(data, menu) => <ViewSettingsBody data={data} menu={menu} />,

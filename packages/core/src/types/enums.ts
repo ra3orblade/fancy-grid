@@ -323,6 +323,10 @@ export enum GridMenu {
 	CellDate = 'fg.cellDate',
 	PropertyEdit = 'fg.propertyEdit',
 	PropertyList = 'fg.propertyList',
+	/** A name and a kind for a new property (`lifecycle.onPropertyCreate`). */
+	PropertyCreate = 'fg.propertyCreate',
+	/** The kinds a property can change to (`lifecycle.onPropertyChangeKind`). */
+	PropertyKind = 'fg.propertyKind',
 	Filter = 'fg.filter',
 	FilterValue = 'fg.filterValue',
 	Sort = 'fg.sort',

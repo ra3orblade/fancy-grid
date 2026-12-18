@@ -8,17 +8,22 @@ import {
 	CalendarRange,
 	ChartKind,
 	DateBucket,
+	FancyGrid,
 	FilterCondition,
 	FilterOperator,
 	FilterRefKind,
+	type GridConfig,
 	GroupOrder,
+	type PropertyCreateRequest,
 	PropertyKind,
+	type PropertySpec,
 	SortDirection,
 	SourceKind,
 	TimelineScale,
 	ViewKind,
 	defineGrid,
 } from '@react-fancy-grid/core';
+import { useMemo, useState } from 'react';
 import { type Task, coverImage, makeTasks, people, statusOptions, tagOptions } from './data';
 
 const tags = [...tagOptions];
@@ -285,3 +290,43 @@ export const tasksGrid = defineGrid<Task>({
 		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),
 	},
 });
+
+/** A property of a kind, with the empty option list the kinds with options need. */
+function propertyOf(key: string, name: string, kind: PropertyKind): PropertySpec<Task> {
+	const withOptions =
+		kind === PropertyKind.Select || kind === PropertyKind.MultiSelect || kind === PropertyKind.Reference;
+	return { key, name, kind, ...(withOptions ? { options: [] } : {}) } as PropertySpec<Task>;
+}
+
+/**
+ * The grid with properties the user can add, retype and delete
+ * (`lifecycle.onPropertyCreate`, `onPropertyChangeKind`, `onPropertyDelete`).
+ * The properties live in state; a real app would save them with its schema.
+ */
+export function TasksGrid() {
+	const [properties, setProperties] = useState(tasksGrid.properties);
+	const config = useMemo<GridConfig<Task>>(
+		() => ({
+			...tasksGrid,
+			properties,
+			lifecycle: {
+				...tasksGrid.lifecycle,
+				onPropertyCreate: ({ name, kind }: PropertyCreateRequest) => {
+					const key = `custom_${Date.now().toString(36)}`;
+					setProperties((list) => [...list, propertyOf(key, name, kind)]);
+					return key;
+				},
+				onPropertyChangeKind: (key, kind) =>
+					setProperties((list) =>
+						list.map((p) => (p.key === key ? propertyOf(p.key, String(p.name), kind) : p))
+					),
+				onPropertyDelete: (key) => {
+					if (confirm('Delete this property from every view?'))
+						setProperties((list) => list.filter((p) => p.key !== key));
+				},
+			},
+		}),
+		[properties]
+	);
+	return <FancyGrid config={config} />;
+}

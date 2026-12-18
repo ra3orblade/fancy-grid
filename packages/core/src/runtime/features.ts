@@ -11,7 +11,7 @@ import {
 	GroupOrder,
 	HeaderClick,
 	InsertPlacement,
-	type PropertyKind,
+	PropertyKind,
 	RowHeight,
 	RowOpenTrigger,
 	SelectionMode,
@@ -24,6 +24,7 @@ export interface ResolvedFeatures {
 	columnResize: boolean;
 	columnReorder: boolean;
 	columnRename: boolean;
+	propertyEditing: { enabled: boolean; kinds: PropertyKind[] };
 	columnVisibility: boolean;
 	frozen: { enabled: boolean; count: number; max: number; userConfigurable: boolean };
 	stickyHeader: boolean;
@@ -123,6 +124,11 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 		columnResize: on(f.columnResize),
 		columnReorder: drag && on(f.columnReorder),
 		columnRename: on(f.columnRename),
+		propertyEditing: {
+			enabled: on(f.propertyEditing),
+			kinds:
+				opts(f.propertyEditing).kinds ?? Object.values(PropertyKind).filter((k) => k !== PropertyKind.Custom),
+		},
 		columnVisibility: on(f.columnVisibility),
 		frozen: {
 			enabled: on(f.frozen),

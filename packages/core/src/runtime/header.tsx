@@ -235,17 +235,23 @@ export function HeaderRow<TRecord>({ columns, sticky }: HeaderRowProps<TRecord>)
 				{columns.spacer ? <div className="fg-spacer" style={{ width: columns.spacer }} /> : null}
 				{columns.rest.map((c) => cell(c))}
 			</Sortable>
-			{tail && !features.columnVisibility ? (
+			{tail && !features.columnVisibility && !store.canCreateProperty ? (
 				<div className="fg-tail" style={{ width: tail }} data-pinned="" />
 			) : null}
-			{tail && features.columnVisibility ? (
+			{tail && (features.columnVisibility || store.canCreateProperty) ? (
 				<button
 					type="button"
 					className="fg-head-add"
 					style={{ width: tail }}
 					data-pinned={columns.pinEnd.length ? '' : undefined}
-					aria-label={store.t('properties')}
-					onClick={(e) => store.openMenu(GridMenu.PropertyList, e.currentTarget)}
+					aria-label={store.t(features.columnVisibility ? 'properties' : 'newProperty')}
+					// The list of properties ends with "New property"; without the list, add one straight away.
+					onClick={(e) =>
+						store.openMenu(
+							features.columnVisibility ? GridMenu.PropertyList : GridMenu.PropertyCreate,
+							e.currentTarget
+						)
+					}
 				>
 					<Glyph icons={store.config.icons} name={GridIcon.HeaderTail} size={14} />
 				</button>
