@@ -15,86 +15,109 @@ import {
 	DragOverlay,
 	type DragStartEvent,
 	PointerSensor,
+	type PointerSensorOptions,
+	closestCenter,
 	useDraggable,
 	useDroppable,
 	useSensor,
 	useSensors,
 } from '@dnd-kit/core';
-import { snapCenterToCursor } from '@dnd-kit/modifiers';
-import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { restrictToHorizontalAxis, snapCenterToCursor } from '@dnd-kit/modifiers';
+import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { type HTMLAttributes, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type RecordLine, recordLines } from '../engine/lines';
 import { formatValue, getValue } from '../engine/values';
 import { InsertPlacement } from '../types/enums';
-import { isInteractive } from './cells/util';
+import { isEditor } from './cells/util';
+import {
+	type DndState,
+	type DragModule,
+	type DropData,
+	IDLE_DND,
+	type RecordDndProps,
+	type RecordDrag,
+	type SortableItem,
+	type SortableProps,
+} from './drag';
 import type { GridStore } from './store';
 
 type Edge = InsertPlacement.Before | InsertPlacement.After;
 
-/** What a drop target tells the drag layer about itself. */
-export interface DropData {
-	/** The line this target is: a record, a group header or an add row. */
-	lineId?: string;
-	groupId?: string;
-	/** Not a record: the start (group header) or the end (add row, board column) of a group. */
-	placement?: InsertPlacement.Start | InsertPlacement.End;
-	element: () => HTMLElement | null;
-}
-
-/** Drag state the layouts render from. */
-export interface DndState {
-	/** Record ids being dragged; empty when idle. */
-	ids: string[];
-	/** Line the drop indicator sits next to. */
-	lineId?: string;
-	edge?: Edge;
-	/** Group the drop would land in. */
-	groupId?: string;
-	/** True while a drop is possible at the pointer. */
-	valid: boolean;
-}
-
 // The ghost is a small chip, not a copy of the row: keep it under the cursor.
 const GHOST_MODIFIERS = [snapCenterToCursor];
 
-const IDLE: DndState = { ids: [], valid: false };
+const IDLE: DndState = IDLE_DND;
 
 interface Resolved {
 	lineId?: string;
 	edge?: Edge;
 	groupId?: string;
+	laneId?: string;
 	/** Record line the dragged records are placed next to; none = end of the group. */
 	anchor?: RecordLine<any>;
 	anchorEdge: Edge;
 }
+
+type RecordSensorOptions = PointerSensorOptions & { isInteractive: (target: EventTarget | null) => boolean };
 
 /** Starts a drag from anywhere on a record except its controls and editors. */
 class RecordSensor extends PointerSensor {
 	static activators: typeof PointerSensor.activators = [
 		{
 			eventName: 'onPointerDown',
-			handler: ({ nativeEvent: event }) => event.isPrimary && event.button === 0 && !isInteractive(event.target),
+			handler: ({ nativeEvent: event }, options) =>
+				event.isPrimary &&
+				event.button === 0 &&
+				!(options as RecordSensorOptions).isInteractive(event.target) &&
+				!isEditor(event.target),
 		},
 	];
 }
 
-/** The smallest drop target under the pointer: a card wins over the column it sits in. */
-const underPointer: CollisionDetection = ({ droppableContainers, pointerCoordinates }) => {
-	if (!pointerCoordinates) return [];
-	const { x, y } = pointerCoordinates;
-	let best: (typeof droppableContainers)[number] | null = null;
-	let bestArea = Number.POSITIVE_INFINITY;
-	for (const container of droppableContainers) {
-		const rect = (container.data.current as DropData | undefined)?.element()?.getBoundingClientRect();
-		if (!rect || container.disabled) continue;
-		if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
-		const area = rect.width * rect.height;
-		if (area < bestArea) {
-			best = container;
-			bestArea = area;
+/**
+ * The drop target under the pointer: the innermost one, so a card wins over
+ * the column it sits in. It is hit-tested (`elementsFromPoint`), so a card
+ * scrolled out of a cell's view, whose box still lies under the pointer,
+ * is not chosen. `live` gives the real pointer: dnd-kit's coordinates drift
+ * once a container has auto-scrolled.
+ */
+const underPointer =
+	(live: () => { x: number; y: number }): CollisionDetection =>
+	({ droppableContainers, pointerCoordinates }) => {
+		if (!pointerCoordinates) return [];
+		const { x, y } = live();
+		const byElement = new Map<Element, (typeof droppableContainers)[number]>();
+		for (const container of droppableContainers) {
+			const el = (container.data.current as DropData | undefined)?.element();
+			if (el && !container.disabled) byElement.set(el, container);
 		}
-	}
-	return best ? [{ id: best.id, data: { droppableContainer: best, value: bestArea } }] : [];
-};
+		const hit = (best: (typeof droppableContainers)[number]) => [
+			{ id: best.id, data: { droppableContainer: best, value: 0 } },
+		];
+		if (typeof document.elementsFromPoint === 'function') {
+			for (const top of document.elementsFromPoint(x, y)) {
+				for (let el: Element | null = top; el; el = el.parentElement) {
+					const container = byElement.get(el);
+					if (container) return hit(container);
+				}
+			}
+			return [];
+		}
+		// No hit testing (a test DOM): the smallest box around the pointer.
+		let best: (typeof droppableContainers)[number] | null = null;
+		let bestArea = Number.POSITIVE_INFINITY;
+		for (const [el, container] of byElement) {
+			const rect = el.getBoundingClientRect();
+			if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+			const area = rect.width * rect.height;
+			if (area < bestArea) {
+				best = container;
+				bestArea = area;
+			}
+		}
+		return best ? hit(best) : [];
+	};
 
 function resolve<TRecord>(
 	store: GridStore<TRecord>,
@@ -113,16 +136,28 @@ function resolve<TRecord>(
 		const line = store.lineOf({ recordId: '', lineId: data.lineId });
 		if (!line) return null;
 		const edge = before(element) ? InsertPlacement.Before : InsertPlacement.After;
-		return { lineId: line.id, edge, groupId: line.groupId, anchor: line, anchorEdge: edge };
+		return {
+			lineId: line.id,
+			edge,
+			groupId: line.groupId,
+			laneId: store.laneOf(line.recordId),
+			anchor: line,
+			anchorEdge: edge,
+		};
 	}
 
-	const inGroup = recordLines(store.lines).filter((l) => l.groupId === data.groupId);
+	// In a board lane, the cell's own cards; else the whole group's.
+	const { laneId } = data;
+	const inGroup = recordLines(store.lines).filter(
+		(l) => l.groupId === data.groupId && (laneId === undefined || store.laneOf(l.recordId) === laneId)
+	);
 	if (data.placement === InsertPlacement.Start) {
 		// A group header: the top of that group.
 		return {
 			lineId: data.lineId,
 			edge: InsertPlacement.After,
 			groupId: data.groupId,
+			laneId,
 			anchor: inGroup[0],
 			anchorEdge: InsertPlacement.Before,
 		};
@@ -133,6 +168,7 @@ function resolve<TRecord>(
 			lineId: data.lineId,
 			edge: InsertPlacement.Before,
 			groupId: data.groupId,
+			laneId,
 			anchor: inGroup[inGroup.length - 1],
 			anchorEdge: InsertPlacement.After,
 		};
@@ -146,6 +182,7 @@ function resolve<TRecord>(
 				lineId: line.id,
 				edge: InsertPlacement.Before,
 				groupId: data.groupId,
+				laneId,
 				anchor: line,
 				anchorEdge: InsertPlacement.Before,
 			};
@@ -155,24 +192,24 @@ function resolve<TRecord>(
 		lineId: last?.id,
 		edge: InsertPlacement.After,
 		groupId: data.groupId,
+		laneId,
 		anchor: last,
 		anchorEdge: InsertPlacement.After,
 	};
 }
 
-export interface RecordDndProps<TRecord> {
-	store: GridStore<TRecord>;
-	/** Cards flow left to right (gallery): the drop edge follows the pointer's x. */
-	horizontal?: boolean;
-	children: (state: DndState) => ReactNode;
-}
-
-export function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
-	const sensors = useSensors(useSensor(RecordSensor, { activationConstraint: { distance: 6 } }));
+function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
+	// Stable options: new ones would give dnd-kit new activators, and every draggable row would draw again.
+	const sensorOptions = useMemo<RecordSensorOptions>(
+		() => ({ activationConstraint: { distance: 6 }, isInteractive: (target) => store.isInteractive(target) }),
+		[store]
+	);
+	const sensors = useSensors(useSensor(RecordSensor, sensorOptions));
 	const [state, setState] = useState<DndState>(IDLE);
 	const target = useRef<Resolved | null>(null);
 	const origin = useRef<RecordLine<TRecord> | null>(null);
 	const pointer = useRef({ x: 0, y: 0 });
+	const collide = useMemo(() => underPointer(() => pointer.current), []);
 
 	// The real pointer position; dnd-kit's own coordinates lag behind auto-scroll.
 	const dragging = state.ids.length > 0;
@@ -210,10 +247,18 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
 					prev.valid === !!next &&
 					prev.lineId === next?.lineId &&
 					prev.edge === next?.edge &&
-					prev.groupId === next?.groupId
+					prev.groupId === next?.groupId &&
+					prev.laneId === next?.laneId
 				)
 					return prev;
-				return { ids: prev.ids, lineId: next?.lineId, edge: next?.edge, groupId: next?.groupId, valid: !!next };
+				return {
+					ids: prev.ids,
+					lineId: next?.lineId,
+					edge: next?.edge,
+					groupId: next?.groupId,
+					laneId: next?.laneId,
+					valid: !!next,
+				};
 			});
 		},
 		[store, horizontal]
@@ -230,13 +275,13 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
 			if (!drop || !from || !ids.length) return;
 			let anchor = drop.anchor;
 			if (anchor && ids.includes(anchor.recordId)) {
-				// Dropped onto itself in its own group: nothing moves.
-				if (anchor.groupId === from.groupId) return;
+				// Dropped onto itself in its own group and lane: nothing moves.
+				if (anchor.groupId === from.groupId && drop.laneId === store.laneOf(from.recordId)) return;
 				anchor = undefined;
 			}
 			if (anchor && drop.anchorEdge === InsertPlacement.Before)
-				store.reorderRecords(ids, anchor.recordId, drop.groupId);
-			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId);
+				store.reorderRecords(ids, anchor.recordId, drop.groupId, undefined, from.groupId, drop.laneId);
+			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId, from.groupId, drop.laneId);
 		},
 		[store, state.ids]
 	);
@@ -249,7 +294,7 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
 	return (
 		<DndContext
 			sensors={sensors}
-			collisionDetection={underPointer}
+			collisionDetection={collide}
 			onDragStart={onDragStart}
 			onDragMove={onDragMove}
 			onDragOver={onDragMove}
@@ -273,9 +318,10 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
  * Make a record line draggable and a drop target. Put `ref` on the line's
  * element and `listeners` on whatever starts the drag (the element itself, or a handle).
  */
-export function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLine<TRecord>) {
+function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLine<TRecord>): RecordDrag {
 	const element = useRef<HTMLElement | null>(null);
-	const disabled = !store.canReorder;
+	// Child rows belong to their parent; they do not move on their own.
+	const disabled = !store.canReorder || !!line.depth;
 	const drag = useDraggable({ id: line.id, disabled });
 	const drop = useDroppable({
 		id: line.id,
@@ -292,11 +338,15 @@ export function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLin
 		},
 		[setDrag, setDrop]
 	);
-	return { ref, listeners: disabled ? undefined : drag.listeners, enabled: !disabled };
+	return {
+		ref,
+		listeners: disabled ? undefined : (drag.listeners as HTMLAttributes<HTMLElement> | undefined),
+		enabled: !disabled,
+	};
 }
 
 /** Make a group header, add row or board column a drop target. */
-export function useGroupDrop<TRecord>(
+function useGroupDrop<TRecord>(
 	store: GridStore<TRecord>,
 	id: string,
 	data: Omit<DropData, 'element'>
@@ -316,24 +366,41 @@ export function useGroupDrop<TRecord>(
 	);
 }
 
-/** A `div` that is a drop target for a whole group; shows the indicator through `data-drop`. */
-export function DropZone<TRecord>({
-	store,
-	id,
-	data,
-	state,
-	children,
-	...rest
-}: {
-	store: GridStore<TRecord>;
-	id: string;
-	data: Omit<DropData, 'element'>;
-	state: DndState;
-} & HTMLAttributes<HTMLDivElement>) {
-	const ref = useGroupDrop(store, id, data);
+// ── Sortable lists (header columns, view tabs) ──────────────────────────
+
+const SORTABLE_MODIFIERS = [restrictToHorizontalAxis];
+const SORTABLE_SENSOR = { activationConstraint: { distance: 8 } };
+
+function Sortable({ items, onMove, children }: SortableProps) {
+	const sensors = useSensors(useSensor(PointerSensor, SORTABLE_SENSOR));
+	const onDragEnd = (e: DragEndEvent) => {
+		if (e.over && e.active.id !== e.over.id) onMove(String(e.active.id), String(e.over.id));
+	};
 	return (
-		<div ref={ref} data-drop={state.valid && state.lineId === id ? state.edge : undefined} {...rest}>
-			{children}
-		</div>
+		<DndContext
+			sensors={sensors}
+			collisionDetection={closestCenter}
+			modifiers={SORTABLE_MODIFIERS}
+			onDragEnd={onDragEnd}
+		>
+			<SortableContext items={items} strategy={horizontalListSortingStrategy}>
+				{children}
+			</SortableContext>
+		</DndContext>
 	);
 }
+
+function useSortableItem(id: string, disabled: boolean): SortableItem {
+	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+	const { role: _role, tabIndex: _tabIndex, ...aria } = attributes;
+	return {
+		ref: setNodeRef,
+		// Only translate: dnd-kit's scale would distort items of different widths.
+		style: { transform: CSS.Translate.toString(transform), transition },
+		props: { ...aria, ...listeners },
+		dragging: isDragging,
+	};
+}
+
+/** The drag layer built on dnd-kit. */
+export const dndKitDrag: DragModule = { RecordDnd, useRecordDnd, useGroupDrop, Sortable, useSortableItem };

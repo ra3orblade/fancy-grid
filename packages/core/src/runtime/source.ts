@@ -4,7 +4,7 @@
 
 import { runGroups, runQuery, selectRecords } from '../engine/query';
 import { moveIds } from '../engine/sort';
-import { InsertPlacement, RecordChangeKind, SourceKind } from '../types/enums';
+import { InsertPlacement, RecordChangeKind, SourceEventKind, SourceKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type {
 	AggregateRequest,
@@ -17,6 +17,8 @@ import type {
 	QueryResult,
 	RecordPatch,
 	SourceEvent,
+	SourceStatus,
+	StoreSource,
 } from '../types/source';
 
 type MaybePromise<T> = T | Promise<T>;
@@ -36,6 +38,12 @@ export interface SourceAdapter<TRecord = any> {
 	remove?: (ids: string[]) => MaybePromise<void>;
 	reorder?: (ids: string[], beforeId: string | null, groupId?: string) => MaybePromise<void>;
 	subscribe?: (onEvent: (event: SourceEvent<TRecord>) => void) => () => void;
+	/** Store sources: loading / error / paging state owned by the host. */
+	status?: () => SourceStatus;
+	/** Store sources: ask the host for the next page. */
+	more?: () => void;
+	/** The source keeps the manual row order (store sources with `reorder`); views then hold none. */
+	ownsOrder?: boolean;
 	/** Memory: adopt a new records array from config. Returns true when it changed. */
 	adopt?: (source: DataSource<TRecord>) => boolean;
 }
@@ -129,8 +137,220 @@ export function createMemoryAdapter<TRecord>(
 	return adapter;
 }
 
+const isPromise = (value: unknown): value is Promise<unknown> =>
+	!!value && typeof (value as Promise<unknown>).then === 'function';
+
+export function createStoreAdapter<TRecord>(
+	source: StoreSource<TRecord>,
+	env: AdapterEnv<TRecord>
+): SourceAdapter<TRecord> {
+	let current = source;
+	// Results of writes the host has not confirmed yet, drawn over the snapshot.
+	const patched = new Map<string, TRecord>();
+	const removed = new Map<string, number>();
+	let order: string[] | null = null;
+	let listener: ((event: SourceEvent<TRecord>) => void) | null = null;
+	let off: (() => void) | null = null;
+	// One request for the next page until the store answers: layouts ask once per group.
+	let asked = false;
+	const emit = () => {
+		asked = false;
+		cached = null;
+		listener?.({ kind: SourceEventKind.Invalidate });
+	};
+	const getId = (r: TRecord) => current.getId(r);
+
+	// `read` runs once per group on every reload: keep its result until the
+	// snapshot or a pending write changes.
+	// `emit` drops it too, for a store that changes its array in place.
+	let cached: { snapshot: TRecord[]; records: TRecord[] } | null = null;
+	const touch = () => {
+		cached = null;
+	};
+	// With `isEqual`: the snapshot as last read, each unchanged record kept as its earlier object.
+	let kept: { snapshot: TRecord[]; records: TRecord[]; byId: Map<string, TRecord> } | null = null;
+	const stable = (snapshot: TRecord[]): TRecord[] => {
+		const isEqual = current.isEqual;
+		if (!isEqual) {
+			kept = null;
+			return snapshot;
+		}
+		if (kept?.snapshot === snapshot) return kept.records;
+		const byId = new Map<string, TRecord>();
+		let same = kept?.records.length === snapshot.length;
+		const records = snapshot.map((next, i) => {
+			const id = getId(next);
+			const previous = kept?.byId.get(id);
+			const record = previous !== undefined && previous !== next && isEqual(previous, next) ? previous : next;
+			byId.set(id, record);
+			if (record !== kept?.records[i]) same = false;
+			return record;
+		});
+		// Nothing changed: hand back the same array, so everything built from it can be kept too.
+		const out = same ? kept!.records : records;
+		kept = { snapshot, records: out, byId };
+		return out;
+	};
+	const read = (): TRecord[] => {
+		const snapshot = current.getSnapshot();
+		if (cached?.snapshot === snapshot) return cached.records;
+		let records = stable(snapshot);
+		if (removed.size) records = records.filter((r) => !removed.has(getId(r)));
+		if (patched.size) records = records.map((r) => patched.get(getId(r)) ?? r);
+		if (order) {
+			const rank = new Map(order.map((id, i) => [id, i]));
+			const at = (r: TRecord) => rank.get(getId(r)) ?? order!.length;
+			records = [...records].sort((a, b) => at(a) - at(b));
+		}
+		cached = { snapshot, records };
+		return records;
+	};
+	const qenv = () => ({
+		properties: env.getProperties(),
+		getId,
+		searchKeys: env.getSearchKeys(),
+		ctx: env.getCtx(),
+	});
+	/** Keep an overlay until the host's promise settles; a synchronous store has already changed. */
+	const until = <T>(result: T | Promise<T>, drop: () => void): T | Promise<T> => {
+		const clear = () => {
+			drop();
+			touch();
+		};
+		if (!isPromise(result)) {
+			clear();
+			return result;
+		}
+		const done = () => {
+			clear();
+			emit();
+		};
+		return result.then(
+			(value) => {
+				done();
+				return value;
+			},
+			(error) => {
+				done();
+				throw error;
+			}
+		) as Promise<T>;
+	};
+
+	const adapter: SourceAdapter<TRecord> = {
+		sync: true,
+		pageSize: Number.MAX_SAFE_INTEGER,
+		getId,
+		query: (query) => runQuery(read(), query, qenv()),
+		groups: (query) => runGroups(read(), query, qenv()),
+		all: (query) => selectRecords(read(), query, qenv()),
+		status: () => current.getStatus?.() ?? {},
+		ownsOrder: !!source.reorder,
+		subscribe: (onEvent) => {
+			listener = onEvent;
+			off = current.subscribe(emit);
+			return () => {
+				off?.();
+				off = null;
+				listener = null;
+			};
+		},
+		adopt: (next) => {
+			if (next.kind !== SourceKind.Store) return false;
+			const changed =
+				next.getSnapshot !== current.getSnapshot ||
+				next.subscribe !== current.subscribe ||
+				next.getStatus !== current.getStatus ||
+				next.getId !== current.getId;
+			if (off && next.subscribe !== current.subscribe) {
+				off();
+				off = next.subscribe(emit);
+			}
+			current = next;
+			if (changed) touch();
+			return changed;
+		},
+	};
+	if (source.loadMore) {
+		adapter.more = () => {
+			if (asked) return;
+			asked = true;
+			current.loadMore?.();
+		};
+	}
+	if (source.update) {
+		adapter.update = (patches) => {
+			for (const p of patches) patched.set(p.id, p.next);
+			touch();
+			const clear = () => {
+				for (const p of patches) if (patched.get(p.id) === p.next) patched.delete(p.id);
+			};
+			try {
+				return until(current.update!(patches), clear);
+			} catch (error) {
+				clear();
+				touch();
+				throw error;
+			}
+		};
+	}
+	if (source.create) adapter.create = (init, at) => current.create!(init, at);
+	if (source.remove) {
+		adapter.remove = (ids) => {
+			for (const id of ids) removed.set(id, (removed.get(id) ?? 0) + 1);
+			touch();
+			const clear = () => {
+				for (const id of ids) {
+					const left = (removed.get(id) ?? 1) - 1;
+					if (left > 0) removed.set(id, left);
+					else removed.delete(id);
+				}
+			};
+			try {
+				const result = current.remove!(ids);
+				if (isPromise(result)) emit();
+				return until(result, clear);
+			} catch (error) {
+				clear();
+				touch();
+				throw error;
+			}
+		};
+	}
+	if (source.reorder) {
+		adapter.reorder = (ids, beforeId, groupId) => {
+			const mine = moveIds(read().map(getId), ids, beforeId);
+			order = mine;
+			touch();
+			const clear = () => {
+				if (order === mine) order = null;
+			};
+			try {
+				return until(current.reorder!(ids, beforeId, groupId), clear);
+			} catch (error) {
+				clear();
+				touch();
+				throw error;
+			}
+		};
+	}
+	return adapter;
+}
+
+/**
+ * What a source can do: its kind and which optional methods it has. An
+ * adapter is built for one shape; a config that changes it needs a new one.
+ */
+export function sourceShape(source: DataSource): string {
+	const methods = Object.keys(source)
+		.filter((key) => typeof (source as unknown as Record<string, unknown>)[key] === 'function')
+		.sort();
+	return [source.kind, ...methods].join(' ');
+}
+
 export function createAdapter<TRecord>(source: DataSource<TRecord>, env: AdapterEnv<TRecord>): SourceAdapter<TRecord> {
 	if (source.kind === SourceKind.Memory) return createMemoryAdapter(source, env);
+	if (source.kind === SourceKind.Store) return createStoreAdapter(source, env);
 	// Remote and Custom share the contract; read through `current` so a new
 	// config object with the same kind is picked up without a refetch.
 	let current = source;
@@ -140,7 +360,7 @@ export function createAdapter<TRecord>(source: DataSource<TRecord>, env: Adapter
 		getId: (r) => current.getId(r),
 		query: (query, signal) => current.query(query, { signal }),
 		adopt: (next) => {
-			if (next.kind !== SourceKind.Memory) current = next;
+			if (next.kind !== SourceKind.Memory && next.kind !== SourceKind.Store) current = next;
 			return false;
 		},
 	};

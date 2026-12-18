@@ -5,34 +5,35 @@
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { cardRows, cardsPerRow } from '../engine/cards';
-import { CardSize, InsertPlacement, LineKind } from '../types/enums';
+import { cardCover, cardRows, cardsPerRow, coverUrl } from '../engine/cards';
+import { CardCover, CardSize, InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
-import { DropZone, RecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
+import { useRowScroll } from './scroll-target';
+import type { GridStore } from './store';
 
-/** Narrowest a card may get, per size. */
-export const CARD_MIN_WIDTH: Record<CardSize, number> = {
-	[CardSize.Small]: 180,
-	[CardSize.Medium]: 240,
-	[CardSize.Large]: 320,
-};
 const GAP = 12;
 const PADDING = 16;
 const LINE_HEIGHT = 40;
 
 export function GalleryView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const view = store.view;
 	const lines = store.lines;
 	const columns = store.layout.columns;
 	const size = view.card?.size ?? CardSize.Medium;
-	const cover = view.card?.coverKey ? (store.getProperty(view.card.coverKey) ?? null) : null;
+	const cover = useCover(store);
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A card's press belongs to the reorder drag when there is one.
+	const nativeDrag = useNativeDrag(store, rootRef, () => store.canReorder);
 	const scrollerRef = useRef<HTMLDivElement>(null);
+	const bodyRef = useRef<HTMLDivElement>(null);
 
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
@@ -45,15 +46,26 @@ export function GalleryView<TRecord = any>() {
 		return () => observer?.disconnect();
 	}, []);
 
-	const perRow = cardsPerRow(width - PADDING * 2, CARD_MIN_WIDTH[size], GAP);
+	const perRow = cardsPerRow(width - PADDING * 2, store.metrics.galleryCardWidth[size], GAP);
 	const rows = useMemo(() => cardRows(lines, perRow), [lines, perRow]);
 	// Cards grow with what they show, so rows are measured rather than assumed.
 	const estimate = 72 + Math.min(columns.length, 6) * 24 + (cover ? 120 : 0);
+	const host = store.config.views?.cards;
+	const aspect = view.card?.aspect;
 
+	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
+	const scroll = useRowScroll(store, scrollerRef, bodyRef);
 	const virtualizer = useVirtualizer({
+		...scroll.options,
 		count: rows.length,
-		getScrollElement: () => scrollerRef.current,
-		estimateSize: (i) => (rows[i]!.cards ? estimate + GAP : LINE_HEIGHT),
+		estimateSize: (i) => {
+			const row = rows[i]!;
+			if (!row.cards) return LINE_HEIGHT;
+			const own = host?.estimateHeight
+				? Math.max(...row.cards.map((c) => host.estimateHeight!(c.record)))
+				: estimate;
+			return own + GAP;
+		},
 		getItemKey: (i) => rows[i]!.id,
 		overscan: 4,
 		paddingStart: PADDING - GAP / 2,
@@ -70,7 +82,7 @@ export function GalleryView<TRecord = any>() {
 		if (index !== -1) virtualizer.scrollToIndex(index, { align: 'auto' });
 	});
 	useLayoutEffect(() => {
-		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+		if (state.scrollRev) scroll.toTop();
 	}, [state.scrollRev]);
 	const visible = items.flatMap((item) => {
 		const row = rows[item.index];
@@ -89,6 +101,7 @@ export function GalleryView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid fg-gallery"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
@@ -98,7 +111,10 @@ export function GalleryView<TRecord = any>() {
 					aria-busy={state.loading || undefined}
 					aria-activedescendant={activeCellId(store, idPrefix)}
 					data-loading={state.loading || undefined}
+					data-fits={store.autoHeight || undefined}
+					data-page-scroll={scroll.page || undefined}
 					data-size={size}
+					data-aspect={cover ? aspect : undefined}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
@@ -106,11 +122,18 @@ export function GalleryView<TRecord = any>() {
 					onPaste={(e) => handlePaste(store, e)}
 				>
 					<div ref={scrollerRef} className="fg-scroller">
-						<div className="fg-body" style={{ height: virtualizer.getTotalSize() }} {...handlers}>
+						<div
+							ref={bodyRef}
+							className="fg-body"
+							style={{ height: virtualizer.getTotalSize() }}
+							{...handlers}
+						>
 							{items.map((item) => {
 								const row = rows[item.index];
 								if (!row) return null;
-								const style: CSSProperties = { transform: `translateY(${item.start}px)` };
+								const style: CSSProperties = {
+									transform: `translateY(${item.start - scroll.margin}px)`,
+								};
 
 								if (row.cards) {
 									return (
@@ -141,8 +164,10 @@ export function GalleryView<TRecord = any>() {
 																: null
 														}
 														selected={selected.has(line.recordId)}
+														current={line.recordId === store.currentRecordId}
 														className={rowClassName?.(line.record, store.ctx)}
 														cover={cover}
+														render={host?.render}
 														dragging={dnd.ids.includes(line.recordId)}
 														drop={
 															dnd.valid && dnd.lineId === line.id ? dnd.edge : undefined
@@ -214,4 +239,17 @@ export function GalleryView<TRecord = any>() {
 			)}
 		</RecordDnd>
 	);
+}
+
+/** The cover image of each card, or null for no cover area (`CardState.cover`). */
+function useCover<TRecord>(store: GridStore<TRecord>): ((record: TRecord) => string | null) | null {
+	const card = store.view.card;
+	const getCover = store.config.views?.cards?.getCover;
+	const { kind, key } = cardCover(card, !!getCover);
+	const property = key ? store.getProperty(key) : undefined;
+	return useMemo(() => {
+		if (kind === CardCover.Computed && getCover) return (record: TRecord) => getCover(record, store.ctx) ?? null;
+		if (kind === CardCover.Property && property) return (record: TRecord) => coverUrl(record, property);
+		return null;
+	}, [kind, property, getCover, store]);
 }

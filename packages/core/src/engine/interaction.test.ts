@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { LineKind, NavDirection, RowHeight } from '../types/enums';
+import {
+	CalendarRange,
+	CardAspect,
+	CardCover,
+	CardSize,
+	LineKind,
+	NavDirection,
+	Pin,
+	PropertyKind,
+	RowHeight,
+	SortDirection,
+	TimelineScale,
+	ViewKind,
+} from '../types/enums';
+import type { PropertySpec } from '../types/property';
+import type { ViewState } from '../types/view';
 import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
-import { arrayMove, clampWidth, layoutColumns } from './columns';
+import { DEFAULT_COLUMN_WIDTHS, arrayMove, clampWidth, flexWeight, isOffered, layoutColumns } from './columns';
 import { getId, properties, tasks } from './fixtures';
-import { groupRecords } from './group';
-import { buildLines, recordLines } from './lines';
+import { canGroupBy, groupRecords } from './group';
+import { buildLines, keepLines, recordLines } from './lines';
 import { extendRange, isCellInRange, moveCell, rangeCells, rowSpan } from './navigation';
 import { propertyMap } from './query';
 import { formatValue, parseValue } from './values';
@@ -144,7 +159,173 @@ describe('columns', () => {
 	});
 });
 
+describe('keepLines', () => {
+	const getId = (t: { id: string }) => t.id;
+	const records = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+	it('keeps unchanged lines and the whole list when nothing changed', () => {
+		const first = buildLines({ getId, records, addRow: true });
+		expect(keepLines([], first)).toBe(first);
+		const again = buildLines({ getId, records, addRow: true });
+		expect(again).not.toBe(first);
+		expect(keepLines(first, again)).toBe(first);
+	});
+
+	it('replaces only the lines whose fields changed', () => {
+		const first = buildLines({ getId, records });
+		const changed = { id: 'b' };
+		const next = keepLines(first, buildLines({ getId, records: [records[0]!, changed, records[2]!] }));
+		expect(next).not.toBe(first);
+		expect(next.map((l, i) => l === first[i])).toEqual([true, false, true]);
+		// A moved record keeps its line only if its index did not change.
+		const moved = keepLines(first, buildLines({ getId, records: [records[1]!, records[0]!, records[2]!] }));
+		expect(moved[2]).toBe(first[2]);
+		expect(moved[0]).not.toBe(first[1]);
+	});
+});
+
+describe('flex and pinned columns', () => {
+	const custom = (key: string, extra: Partial<PropertySpec> = {}) =>
+		({ key, name: key, kind: PropertyKind.Text, ...extra }) as PropertySpec;
+	const layoutOf = (list: PropertySpec[], space?: number, tail = 0, stored?: Record<string, number>) => {
+		const m = propertyMap(list);
+		const view = normalizeView(
+			{ id: 'v', properties: stored ? list.map((p) => ({ key: p.key, width: stored[p.key] })) : undefined },
+			list
+		);
+		return layoutColumns(view.properties, m, 0, { space, tail });
+	};
+	const widthsOf = (layout: { columns: { key: string; width: number }[] }) =>
+		Object.fromEntries(layout.columns.map((c) => [c.key, c.width]));
+
+	it('shares the leftover width by weight', () => {
+		const list = [
+			custom('a', { width: { default: 100 } }),
+			custom('b', { width: { flex: 1 } }),
+			custom('c', { width: { flex: 2 } }),
+		];
+		expect(widthsOf(layoutOf(list, 1000))).toEqual({ a: 100, b: 300, c: 600 });
+		// The trailing column is taken off first; rounding goes to the last flex column.
+		expect(widthsOf(layoutOf(list, 1000, 48))).toEqual({ a: 100, b: 284, c: 568 });
+		expect(layoutOf(list, 1000).flexible).toBe(true);
+	});
+
+	it('holds flex columns within min and max and shares the rest again', () => {
+		const list = [
+			custom('a', { width: { flex: 1, min: 400 } }),
+			custom('b', { width: { flex: 1, max: 150 } }),
+			custom('c', { width: { flex: 1 } }),
+		];
+		expect(widthsOf(layoutOf(list, 600))).toEqual({ a: 400, b: 100, c: 100 });
+		expect(widthsOf(layoutOf(list, 2000))).toEqual({ a: 925, b: 150, c: 925 });
+	});
+
+	it('gives flex columns their default width while the space is unknown, and keeps a stored width', () => {
+		const list = [custom('a', { width: { flex: 1, default: 222 } }), custom('b', { width: { flex: 1 } })];
+		expect(widthsOf(layoutOf(list))).toEqual({ a: 222, b: 180 });
+		// A width in the view (a resize) fixes the column; the other one takes the rest.
+		const pinnedByHand = layoutOf(list, 1000, 0, { a: 250 });
+		expect(widthsOf(pinnedByHand)).toEqual({ a: 250, b: 750 });
+		expect(pinnedByHand.columns.map((c) => c.flex)).toEqual([false, true]);
+	});
+
+	it('lets every column without a width of its own flex by the grid-wide weight', () => {
+		const list = [
+			custom('a', { width: { default: 100 } }),
+			custom('b'),
+			custom('c', { width: { flex: 2 } }),
+			custom('d', { width: { flex: 0 } }),
+		];
+		const m = propertyMap(list);
+		const widths = { ...DEFAULT_COLUMN_WIDTHS, flex: 1 };
+		const view = normalizeView({ id: 'v' }, list, { columnWidths: widths });
+		// New views leave flex columns without a stored width.
+		expect(view.properties.map((p) => p.width)).toEqual([100, undefined, undefined, 180]);
+		const layout = layoutColumns(view.properties, m, 0, { widths, space: 1000 });
+		expect(widthsOf(layout)).toEqual({ a: 100, b: 240, c: 480, d: 180 });
+		expect([flexWeight(list[1]!), flexWeight(list[1]!, widths)]).toEqual([0, 1]);
+	});
+
+	it('keeps pinned properties out of the column order, the view and the pickers', () => {
+		const list = [
+			custom('dot', { pin: Pin.Start, width: { default: 24 } }),
+			custom('name', { primary: true }),
+			custom('menu', { pin: Pin.End, width: { default: 34 } }),
+			custom('more', { pin: Pin.End, width: { default: 30 } }),
+		];
+		const view = normalizeView({ id: 'v' }, list);
+		expect(view.properties.map((p) => p.key)).toEqual(['name']);
+		const layout = layoutOf(list, 1000, 48);
+		expect(layout.columns.map((c) => c.key)).toEqual(['name']);
+		expect(layout.pinStart.map((c) => `${c.key}@${c.left}:${c.width}`)).toEqual(['dot@0:24']);
+		expect(layout.pinEnd.map((c) => `${c.key}@${c.left}:${c.width}`)).toEqual(['menu@0:34', 'more@34:30']);
+		expect(layout.pinStartWidth).toBe(24);
+		// The tail is the wider of the end pins (64) and the property-list button (48).
+		expect(layout.tailWidth).toBe(64);
+		expect(isOffered(list[0]!)).toBe(false);
+		expect(canGroupBy({ ...list[0]!, kind: PropertyKind.Select, options: [] } as PropertySpec)).toBe(false);
+	});
+});
+
 describe('view', () => {
+	it('keeps every field of a stored view', () => {
+		const base = normalizeView({ id: 'v' }, properties);
+		// Required<>: a new ViewState field fails to compile here until it is listed, and the
+		// expectation below then fails if normalizeView drops it.
+		const full: Required<ViewState> = {
+			id: 'v',
+			name: 'Every field',
+			kind: ViewKind.Board,
+			properties: base.properties,
+			filter: base.filter,
+			sorts: [{ id: 's', key: 'points', direction: SortDirection.Desc }],
+			groupBy: {
+				key: 'status',
+				collapsed: ['x'],
+				hidden: [],
+				order: ['y'],
+				hideEmpty: true,
+				laneKey: 'done',
+				collapsedLanes: ['true'],
+			},
+			frozenCount: 2,
+			rowHeight: RowHeight.Tall,
+			wrap: true,
+			filterRow: true,
+			manualOrder: ['b', 'a'],
+			expanded: ['a'],
+			card: {
+				size: CardSize.Large,
+				coverKey: undefined as never,
+				cover: CardCover.Computed,
+				aspect: CardAspect.Portrait,
+				hideLabels: true,
+			},
+			customId: 'timeline',
+			chart: base.chart!,
+			graph: base.graph!,
+			calendar: { dateKey: 'due', endKey: undefined, range: CalendarRange.Week, weekStart: 0 },
+			timeline: {
+				startKey: 'due',
+				endKey: undefined,
+				laneKey: 'status',
+				scale: TimelineScale.Month,
+				showToday: false,
+				showWeekends: false,
+				colorKey: 'status',
+				dependencyKey: undefined,
+			},
+		};
+		const again = normalizeView(full, properties) as unknown as Record<string, unknown>;
+		for (const [key, value] of Object.entries(full)) expect([key, again[key]]).toEqual([key, value]);
+	});
+
+	it('keeps the filter-row flag and the custom layout id of a stored view', () => {
+		const view = normalizeView({ id: 'v', filterRow: true, customId: 'timeline' }, properties);
+		expect(view).toMatchObject({ filterRow: true, customId: 'timeline' });
+		expect(normalizeView({ id: 'w' }, properties)).toMatchObject({ filterRow: undefined, customId: undefined });
+	});
+
 	it('fills defaults and shows every property when none are listed', () => {
 		const [view] = normalizeViews(undefined, properties, { frozenCount: 2, rowHeight: RowHeight.Medium });
 		expect(view!.properties.map((p) => p.key)).toEqual(['name', 'status', 'tags', 'points', 'due', 'done']);

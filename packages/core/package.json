@@ -1,6 +1,6 @@
 {
 	"name": "@react-fancy-grid/core",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Declarative data view for React: an Airtable/Notion-style grid, list, board, gallery, chart and graph from one typed config.",
 	"license": "MIT",
 	"repository": {
@@ -38,6 +38,18 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
+		"./grid": {
+			"types": "./dist/grid.d.ts",
+			"import": "./dist/grid.js"
+		},
+		"./drag": {
+			"types": "./dist/drag.d.ts",
+			"import": "./dist/drag.js"
+		},
+		"./layouts": {
+			"types": "./dist/layouts.d.ts",
+			"import": "./dist/layouts.js"
+		},
 		"./types": {
 			"types": "./dist/types/index.d.ts",
 			"import": "./dist/types/index.js"
@@ -67,7 +79,8 @@
 		"build": "tsup",
 		"prepublishOnly": "bun run build",
 		"test": "vitest run",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"size": "bun scripts/size.ts"
 	},
 	"peerDependencies": {
 		"@react-fancy-menus/core": "^0.2.1",

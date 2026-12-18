@@ -6,6 +6,10 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
 	entry: {
 		index: 'src/index.ts',
+		// Lighter entries: the grid and list layouts without a drag layer, the drag layer, each layout.
+		grid: 'src/grid.ts',
+		drag: 'src/drag.ts',
+		layouts: 'src/layouts.ts',
 		'types/index': 'src/types/index.ts',
 		'engine/index': 'src/engine/index.ts',
 		'runtime/index': 'src/runtime/index.ts',

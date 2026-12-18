@@ -5,15 +5,38 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
+	PropertyKind,
 	SortDirection,
 } from '../types/enums';
-import type { FilterGroup, FilterNode } from '../types/view';
+import type { PropertySpec } from '../types/property';
+import type { FilterGroup, FilterNode, FilterRule } from '../types/view';
 import { aggregate, aggregatesFor, formatAggregate } from './aggregate';
-import { conditionsFor, dateRange, defaultsFromFilter, flattenRules, matchFilter } from './filter';
+import {
+	conditionsFor,
+	contextRefsChanged,
+	dateRange,
+	defaultsFromFilter,
+	filterRowCondition,
+	filterRowRule,
+	flattenRules,
+	matchFilter,
+	resolveContextRefs,
+	setFilterRowValue,
+} from './filter';
 import { type Task, getId, ids, properties, tasks } from './fixtures';
-import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords } from './group';
+import {
+	EMPTY_GROUP,
+	arrangeGroups,
+	canGroupBy,
+	canLane,
+	groupRecords,
+	laneGroups,
+	laneIdOf,
+	moveToGroup,
+} from './group';
 import { propertyMap, runGroups, runQuery, selectRecords } from './query';
-import { applyManualOrder, moveIds, sortRecords } from './sort';
+import { applyManualOrder, moveIds, nextHeaderSort, sortRecords } from './sort';
 
 const map = propertyMap(properties);
 const prop = (key: string) => map.get(key)!;
@@ -98,6 +121,123 @@ describe('filter', () => {
 			map
 		);
 		expect(defaults).toEqual({ status: 'doing', done: true });
+	});
+});
+
+describe('filter refs and day ranges', () => {
+	const ref = (r: ReturnType<typeof rule>, kind: FilterRefKind, key?: string): FilterRule => ({
+		...r,
+		ref: { kind, key },
+	});
+	const starts: Record<string, string> = {
+		a: '2026-03-11T09:00:00',
+		b: '2026-03-01T09:00:00',
+		e: '2026-04-01T20:00:00',
+	};
+	const withStart = tasks.map((t) => ({ ...t, start: starts[t.id] ?? null }));
+	const map2 = propertyMap<any>([...properties, { key: 'start', kind: PropertyKind.Date, name: 'Start' }]);
+	const run = (group: FilterGroup, context?: Record<string, unknown>) =>
+		ids(withStart.filter((t) => matchFilter(t, group, map2, { now: NOW, context })));
+
+	it('the last and next N days are ranges that include today', () => {
+		expect(filter(and(rule('due', FilterCondition.Equal, 7, DateQuickOption.LastNDays)))).toBe('ad');
+		expect(filter(and(rule('due', FilterCondition.Equal, 3, DateQuickOption.NextNDays)))).toBe('abd');
+		expect(filter(and(rule('due', FilterCondition.Less, 7, DateQuickOption.LastNDays)))).toBe('f');
+		expect(filter(and(rule('due', FilterCondition.Greater, 3, DateQuickOption.NextNDays)))).toBe('e');
+		const [from, to] = dateRange(rule('due', FilterCondition.Equal, 7, DateQuickOption.LastNDays), NOW)!;
+		expect(Math.round((to - from) / 86_400_000)).toBe(7);
+		// No day count yet: the rule waits.
+		expect(filter(and(rule('due', FilterCondition.Equal, undefined, DateQuickOption.NextNDays)))).toBe('abcdef');
+	});
+
+	it('compares with another property of the same record', () => {
+		// Due before Start, by day; an empty Start only satisfies "is not".
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property, 'start')))).toBe('a');
+		expect(run(and(ref(rule('due', FilterCondition.Equal), FilterRefKind.Property, 'start')))).toBe('e');
+		expect(run(and(ref(rule('due', FilterCondition.NotEqual), FilterRefKind.Property, 'start')))).toBe('abcdf');
+		// A removed property, or none chosen, filters nothing out.
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property, 'gone')))).toBe('abcdef');
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property)))).toBe('abcdef');
+	});
+
+	it('compares with now, by day', () => {
+		expect(filter(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Now)))).toBe('f');
+		expect(filter(and(ref(rule('due', FilterCondition.Equal), FilterRefKind.Now)))).toBe('ad');
+	});
+
+	it('compares with a context value, and resolves it for data sources', () => {
+		const mine = and(ref(rule('status', FilterCondition.AnyOf), FilterRefKind.Context, 'status'));
+		expect(run(mine, { status: 'todo' })).toBe('be');
+		expect(run(mine, { status: ['todo', 'done'] })).toBe('bcef');
+		expect(run(mine, {})).toBe('abcdef');
+
+		const resolved = resolveContextRefs(mine, { status: 'todo' });
+		expect(resolved.rules[0]).toEqual({
+			id: 'status-anyOf',
+			key: 'status',
+			condition: FilterCondition.AnyOf,
+			value: 'todo',
+		});
+		expect(filter(resolved)).toBe('be');
+		// New records take the context value on.
+		expect(defaultsFromFilter(resolved, map)).toEqual({ status: 'todo' });
+		expect(defaultsFromFilter(mine, map)).toEqual({});
+		// Nothing to resolve: the same group comes back.
+		const plain = and(rule('done', FilterCondition.Equal, true));
+		expect(resolveContextRefs(plain, { status: 'todo' })).toBe(plain);
+
+		expect(contextRefsChanged(mine, { status: 'todo' }, { status: 'todo', other: 1 })).toBe(false);
+		expect(contextRefsChanged(mine, { status: 'todo' }, { status: 'done' })).toBe(true);
+		expect(contextRefsChanged(mine, { status: 'todo' }, {})).toBe(true);
+		expect(contextRefsChanged(plain, { status: 'todo' }, { status: 'done' })).toBe(false);
+	});
+});
+
+describe('filter row', () => {
+	let n = 0;
+	const id = () => `r${++n}`;
+	const C = FilterCondition;
+
+	it('picks a condition by kind, by property, or none', () => {
+		expect(filterRowCondition(prop('name'))).toBe(C.Contains);
+		expect(filterRowCondition(prop('points'))).toBe(C.Equal);
+		// Kinds left out of the table get no input.
+		expect(filterRowCondition(prop('status'))).toBeNull();
+		expect(filterRowCondition(prop('done'))).toBeNull();
+		expect(filterRowCondition(prop('name'), { [PropertyKind.Text]: false })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: { row: C.Equal } })).toBe(C.Equal);
+		expect(filterRowCondition({ ...prop('name'), filter: { row: false } })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: false })).toBeNull();
+		// A condition the property does not offer, or one without a value, is no input.
+		expect(filterRowCondition({ ...prop('name'), filter: { conditions: [C.Equal] } })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: { row: C.Empty } })).toBeNull();
+	});
+
+	it('adds, changes and removes its rule in an AND filter', () => {
+		const start = and(rule('done', C.Equal, true));
+		const added = setFilterRowValue(start, 'name', C.Contains, 'fix', id);
+		expect(added.rules).toHaveLength(2);
+		expect(filterRowRule(added, 'name', C.Contains)!.value).toBe('fix');
+		const changed = setFilterRowValue(added, 'name', C.Contains, 'fix l', id);
+		expect(changed.rules).toHaveLength(2);
+		expect(filterRowRule(changed, 'name', C.Contains)!.value).toBe('fix l');
+		expect(filterRowRule(added, 'name', C.Contains)!.value).toBe('fix');
+		const removed = setFilterRowValue(changed, 'name', C.Contains, '  ', id);
+		expect(removed.rules).toEqual(start.rules);
+		expect(setFilterRowValue(start, 'name', C.Contains, '', id)).toBe(start);
+	});
+
+	it('keeps an OR filter whole and ANDs the new rule with it', () => {
+		const either = or(rule('done', C.Equal, true), rule('points', C.Greater, 5));
+		const next = setFilterRowValue(either, 'name', C.Contains, 'fix', id);
+		expect(next.operator).toBe(FilterOperator.And);
+		expect(next.id).toBe(either.id);
+		expect(next.rules[0]).toMatchObject({ operator: FilterOperator.Or, rules: either.rules });
+		expect(filterRowRule(next, 'name', C.Contains)!.value).toBe('fix');
+		// An empty OR filter just becomes an AND one.
+		expect(setFilterRowValue(or(), 'name', C.Contains, 'fix', id).rules).toHaveLength(1);
+		// Rules nested in a group are not the filter row's.
+		expect(filterRowRule(either, 'done', C.Equal)).toBeUndefined();
 	});
 });
 
@@ -221,5 +361,127 @@ describe('query', () => {
 		expect(ids(selectRecords(tasks, { ...base, manualOrder }, env))).toBe('feabcd');
 		const sorts = [{ id: 's', key: 'points', direction: SortDirection.Asc }];
 		expect(ids(selectRecords(tasks, { ...base, manualOrder, sorts }, env))).toBe('eadbfc');
+	});
+});
+
+describe('lanes', () => {
+	const prop = (key: string) => properties.find((p) => p.key === key)!;
+
+	it('takes single-valued grouping properties, not dates or lists', () => {
+		expect(['status', 'tags', 'due', 'done', 'points'].filter((k) => canLane(prop(k)))).toEqual(['status', 'done']);
+		const owner = {
+			key: 'owner',
+			kind: PropertyKind.Reference,
+			name: 'Owner',
+			maxCount: 1,
+			search: () => [],
+			resolve: () => [],
+		} satisfies PropertySpec;
+		expect(canLane(owner, [PropertyKind.Reference])).toBe(true);
+		expect(canLane({ ...owner, maxCount: 3 }, [PropertyKind.Reference])).toBe(false);
+	});
+
+	it('lists lanes in natural order over the loaded records, without duplicates', () => {
+		const { lanes, laneOf } = laneGroups([...tasks, tasks[0]!], prop('status'), getId, undefined);
+		expect(lanes.map((l) => [l.id, l.count])).toEqual([
+			['todo', 2],
+			['doing', 1],
+			['done', 2],
+			['__empty__', 1],
+		]);
+		expect(laneOf.get('d')).toBe('__empty__');
+		expect(laneIdOf(tasks[0]!, prop('done'))).toBe('false');
+		const few = tasks.filter((t) => t.status !== 'doing');
+		const state = { key: 'done', collapsed: [], hidden: [], order: [] };
+		expect(laneGroups(few, prop('status'), getId, state).lanes.map((l) => l.id)).toContain('doing');
+		expect(
+			laneGroups(few, prop('status'), getId, { ...state, hideEmpty: true }).lanes.map((l) => l.id)
+		).not.toContain('doing');
+		expect(
+			laneGroups(few, prop('status'), getId, state, { showEmpty: false }).lanes.map((l) => l.id)
+		).not.toContain('doing');
+	});
+
+	it('hides empty groups when the view asks', () => {
+		const groups = [
+			{ id: 'a', value: 'a', count: 2 },
+			{ id: 'b', value: 'b', count: 0 },
+		];
+		const state = { key: 'k', collapsed: [], hidden: [], order: [] };
+		expect(arrangeGroups(groups, state).map((g) => g.id)).toEqual(['a', 'b']);
+		expect(arrangeGroups(groups, { ...state, hideEmpty: true }).map((g) => g.id)).toEqual(['a']);
+	});
+});
+
+describe('moveToGroup', () => {
+	const tags = properties.find((p) => p.key === 'tags')!;
+	const status = properties.find((p) => p.key === 'status')!;
+
+	it('swaps the source id for the target id in an array value, keeping the rest', () => {
+		expect(moveToGroup(['a', 'b'], tags, 'a', 'c')).toEqual(['b', 'c']);
+		expect(moveToGroup(['b', 'a', 'd'], tags, 'a', 'c')).toEqual(['b', 'd', 'c']);
+	});
+
+	it('drops only the source id when the target already holds the record', () => {
+		expect(moveToGroup(['a', 'c'], tags, 'a', 'c')).toEqual(['c']);
+	});
+
+	it('handles the empty group on either side', () => {
+		expect(moveToGroup([], tags, EMPTY_GROUP, 'c')).toEqual(['c']);
+		expect(moveToGroup(['a', 'b'], tags, 'a', EMPTY_GROUP)).toEqual(['b']);
+	});
+
+	it('seeds the target value without a source, and for single-valued kinds', () => {
+		expect(moveToGroup(['a', 'b'], tags, undefined, 'c')).toEqual(['c']);
+		expect(moveToGroup('todo', status, 'todo', 'done')).toBe('done');
+	});
+
+	it('leaves groups from getGroupId to the target value', () => {
+		const custom = {
+			...tags,
+			group: { getGroupId: (v: string[]) => v.map((id) => id.toUpperCase()) },
+		} as PropertySpec;
+		expect(moveToGroup(['a', 'b'], custom, 'A', 'C')).toEqual(['C']);
+	});
+});
+
+describe('nextHeaderSort', () => {
+	const opts = {
+		cycle: [SortDirection.Asc, SortDirection.Desc],
+		append: false,
+		empty: EmptyPlacement.End,
+		id: () => 'new',
+	};
+	const rule = (key: string, direction: SortDirection, id = key) => ({
+		id,
+		key,
+		direction,
+		empty: EmptyPlacement.End,
+	});
+
+	it('steps one column through asc, desc and none', () => {
+		const one = nextHeaderSort([], 'points', opts);
+		expect(one).toEqual([rule('points', SortDirection.Asc, 'new')]);
+		const two = nextHeaderSort(one, 'points', opts);
+		expect(two).toEqual([rule('points', SortDirection.Desc, 'new')]);
+		expect(nextHeaderSort(two, 'points', opts)).toEqual([]);
+	});
+
+	it('replaces other sorts, or keeps them in place when appending', () => {
+		const sorts = [rule('name', SortDirection.Asc), rule('points', SortDirection.Asc)];
+		expect(nextHeaderSort(sorts, 'due', opts)).toEqual([rule('due', SortDirection.Asc, 'new')]);
+		const appended = nextHeaderSort(sorts, 'name', { ...opts, append: true });
+		expect(appended).toEqual([rule('name', SortDirection.Desc), rule('points', SortDirection.Asc)]);
+		expect(nextHeaderSort(sorts, 'due', { ...opts, append: true }).map((s) => s.key)).toEqual([
+			'name',
+			'points',
+			'due',
+		]);
+	});
+
+	it('follows a custom cycle', () => {
+		const desc = { ...opts, cycle: [SortDirection.Desc] };
+		expect(nextHeaderSort([], 'points', desc)[0]!.direction).toBe(SortDirection.Desc);
+		expect(nextHeaderSort([rule('points', SortDirection.Desc)], 'points', desc)).toEqual([]);
 	});
 });

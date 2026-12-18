@@ -169,6 +169,144 @@
 }
 
 /* The example's source, beside the grid it configures. */
+/* Example 1: the host layouts of views.custom. */
+.agenda,
+.summary {
+	margin: 0;
+	padding: 16px 24px;
+	overflow: auto;
+}
+
+.agenda li {
+	padding: 4px 0;
+}
+
+.agenda time {
+	display: inline-block;
+	width: 110px;
+	color: var(--fg-muted-fg);
+}
+
+.summary {
+	display: flex;
+	gap: 32px;
+}
+
+.summary dd {
+	margin: 0;
+	font-size: 24px;
+}
+
+/* Example 1: the detail under an expanded task. */
+.task-detail p {
+	margin: 0 0 4px;
+}
+
+/* Example 8: host-drawn inbox rows and cards. */
+.message {
+	padding: 10px 0;
+}
+
+.message-head {
+	display: flex;
+	justify-content: space-between;
+}
+
+.message-head time,
+.message-snippet {
+	color: var(--fg-muted-fg);
+}
+
+.message-subject {
+	margin: 2px 0;
+}
+
+.message-flag {
+	margin-left: 6px;
+	color: var(--fg-accent);
+}
+
+.message-snippet {
+	margin: 0;
+}
+
+.message-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 4px 0;
+}
+
+/* Example 8: the message pane beside the list (currentRecordId). */
+.inbox-page {
+	display: flex;
+	height: 100%;
+}
+
+.inbox-page > .fg-root {
+	flex: 1;
+	min-width: 0;
+}
+
+.inbox-detail {
+	width: 380px;
+	padding: 16px 24px;
+	overflow: auto;
+	border-left: 1px solid var(--fg-border);
+}
+
+.inbox-detail h2 {
+	margin: 0 0 8px;
+	font-size: 18px;
+}
+
+.inbox-empty {
+	color: var(--fg-muted-fg);
+}
+
+/* Example 6: a page that scrolls, with the grid inside it. */
+.page {
+	height: 100%;
+	overflow: auto;
+	/* No bottom padding: a sticky footer stops that far above the page's edge. */
+	padding: 0 32px;
+}
+
+.page article {
+	max-width: 640px;
+	padding: 24px 0;
+}
+
+.page-foot {
+	padding: 48px 0 400px;
+	color: var(--fg-muted-fg);
+}
+
+.dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--fg-border);
+}
+
+.dot[data-done] {
+	background: var(--fg-accent);
+}
+
+.row-menu {
+	width: 28px;
+	height: 24px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+}
+
+.row-menu:hover {
+	background: var(--fg-control-hover-bg);
+}
+
 .app-main:has(.app-code) {
 	display: flex;
 }

@@ -6,22 +6,33 @@
  * so the keyboard, clipboard and cell menus of the table work unchanged.
  */
 
-import { CaretDown, CaretRight, Check, Plus } from '@phosphor-icons/react';
 import clsx from 'clsx';
-import { type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject, memo, useEffect, useRef } from 'react';
+import {
+	type CSSProperties,
+	type MouseEvent as ReactMouseEvent,
+	type RefObject,
+	memo,
+	useCallback,
+	useEffect,
+	useRef,
+} from 'react';
 import { coverUrl } from '../engine/cards';
 import type { ColumnLayout } from '../engine/columns';
 import type { Line, RecordLine } from '../engine/lines';
 import { getValue } from '../engine/values';
 import type { CellAddress } from '../types/context';
-import { EditorKind, GridMenu, type InsertPlacement, LineKind, PropertyKind, RowOpenTrigger } from '../types/enums';
+import { EditorKind, GridIcon, type InsertPlacement, LineKind, PropertyKind, RowOpenTrigger } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
+import type { RecordRender } from '../types/view';
 import { renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
-import { cellDomId, editorKindOf, isInteractive } from './cells/util';
-import { useRecordDnd } from './dnd';
+import { cellDomId, editorKindOf, isEditor } from './cells/util';
+import { useDrag } from './drag';
+import { RowTree } from './expansion';
 import { groupLabel } from './grid-view';
+import { Glyph } from './icons';
+import { RecordIcon } from './record-icon';
 import type { EditingState, GridStore } from './store';
 
 // ── Field ───────────────────────────────────────────────────────────────
@@ -44,7 +55,7 @@ function Field<TRecord>({ store, line, column, idPrefix, active, editing, title 
 	const editor = editing ? renderCellEditor(store, line.record, property, value, editing.initialText) : null;
 	const display = editor ?? renderCellDisplay(value, line.record, property, store.ctx);
 	// A bare number or tick says nothing by itself, so those two carry their property's name.
-	const labelled = !title && !editor && !!display && !property.cell?.render;
+	const labelled = !title && !editor && !!display && !property.cell?.render && !store.view.card?.hideLabels;
 	// A card lists what its record has; an empty property appears only while the cursor is on it.
 	if (!display && !title && !active) return null;
 	return (
@@ -62,6 +73,7 @@ function Field<TRecord>({ store, line, column, idPrefix, active, editing, title 
 			data-readonly={!editable || undefined}
 			data-title={title || undefined}
 		>
+			{title ? <RecordIcon store={store} record={line.record} /> : null}
 			{labelled && property.kind === PropertyKind.Number ? (
 				<span className="fg-field-label">{property.name}</span>
 			) : null}
@@ -83,21 +95,29 @@ export interface CardProps<TRecord> {
 	activeKey: string | null;
 	editing: EditingState | null;
 	selected: boolean;
+	/** The record open beside the grid. */
+	current?: boolean;
 	className?: string;
-	/** Property supplying the cover image; `null` reserves no cover area. */
-	cover?: PropertySpec<TRecord> | null;
+	/** The cover image of a record; none reserves no cover area. */
+	cover?: ((record: TRecord) => string | null) | null;
 	dragging?: boolean;
 	/** Edge a dragged card would be dropped at. */
 	drop?: InsertPlacement;
 	style?: CSSProperties;
+	/** Host drawing of the content (`views.list` / `views.cards`). */
+	render?: RecordRender<TRecord>;
+	/** The virtualiser's measuring ref, for layouts whose rows are measured. */
+	measure?: (el: HTMLElement | null) => void;
+	/** Position among the virtualised items, for `measure`. */
+	index?: number;
 }
 
 function CardInner<TRecord>(p: CardProps<TRecord>) {
 	const { store, line, columns } = p;
 	const { rowSelection, rowOpen } = store.features;
-	const dnd = useRecordDnd(store, line);
+	const dnd = useDrag().useRecordDnd(store, line);
 	const titleColumn = columns.find((c) => c.property.primary) ?? columns[0];
-	const src = p.cover ? coverUrl(line.record, p.cover) : null;
+	const src = p.cover ? p.cover(line.record) : null;
 	const field = (column: ColumnLayout<TRecord>, title = false) => (
 		<Field
 			key={column.key}
@@ -110,31 +130,46 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			title={title}
 		/>
 	);
-	const showOpen =
-		rowOpen.enabled && rowOpen.trigger === RowOpenTrigger.Button && !!store.config.lifecycle?.onRecordOpen;
+	const showOpen = store.canOpen && rowOpen.trigger === RowOpenTrigger.Button;
+	const { measure } = p;
+	const dndRef = dnd.ref;
+	const ref = useCallback(
+		(el: HTMLElement | null) => {
+			dndRef(el);
+			measure?.(el);
+		},
+		[dndRef, measure]
+	);
+	// A host drawing has no fields: the active cell points at the content instead.
+	const activeColumn = p.activeKey === null ? undefined : columns.find((c) => c.key === p.activeKey);
 
 	return (
 		<div
-			ref={dnd.ref}
+			ref={ref}
+			data-index={p.index}
 			{...dnd.listeners}
 			role="row"
 			aria-rowindex={line.recordIndex + 1}
 			aria-selected={p.selected || undefined}
+			aria-current={p.current || undefined}
+			aria-expanded={line.expanded}
 			className={clsx('fg-card', p.className)}
 			style={p.style}
 			data-line={line.id}
 			data-selected={p.selected || undefined}
+			data-current={p.current || undefined}
 			data-active={p.activeKey !== null || undefined}
 			data-dragging={p.dragging || undefined}
 			data-draggable={dnd.enabled || undefined}
 			data-drop={p.drop}
+			data-openable={store.opensOnClick || undefined}
 		>
-			{p.cover ? (
+			{p.render ? null : p.cover ? (
 				<div className="fg-card-cover" aria-hidden="true">
 					{src ? <img src={src} alt="" loading="lazy" draggable={false} /> : null}
 				</div>
 			) : null}
-			{rowSelection.enabled && rowSelection.checkboxColumn ? (
+			{rowSelection.enabled && rowSelection.checkboxColumn && !line.depth ? (
 				<span
 					role="checkbox"
 					aria-checked={p.selected}
@@ -146,11 +181,29 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 						store.toggleSelection(line.recordId, e.shiftKey);
 					}}
 				>
-					{p.selected ? <Check size={12} weight="bold" /> : null}
+					{p.selected ? (
+						<Glyph icons={store.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+					) : null}
 				</span>
 			) : null}
-			<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
-			<div className="fg-card-fields">{columns.map((c) => (c === titleColumn ? null : field(c)))}</div>
+			{p.render ? (
+				<>
+					<RowTree store={store} line={line} />
+					<div
+						className="fg-card-content"
+						role="gridcell"
+						id={activeColumn ? cellDomId(p.idPrefix, line.recordIndex, activeColumn.index) : undefined}
+					>
+						{p.render(line.record, store.ctx, { selected: p.selected, active: p.activeKey !== null })}
+					</div>
+				</>
+			) : (
+				<>
+					<RowTree store={store} line={line} />
+					<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
+					<div className="fg-card-fields">{columns.map((c) => (c === titleColumn ? null : field(c)))}</div>
+				</>
+			)}
 			{showOpen ? (
 				<button
 					type="button"
@@ -176,27 +229,39 @@ export function GroupToggle<TRecord>({
 	store,
 	group,
 	collapsed,
-}: { store: GridStore<TRecord>; group: GroupInfo; collapsed: boolean }) {
-	const key = store.view.groupBy?.key;
-	const property = key ? store.getProperty(key) : undefined;
+	lane = false,
+}: { store: GridStore<TRecord>; group: GroupInfo; collapsed: boolean; lane?: boolean }) {
+	const property = lane ? store.laneProperty : store.getProperty(store.view.groupBy?.key ?? '');
 	return (
 		<button
 			type="button"
 			className="fg-group-toggle"
 			aria-expanded={!collapsed}
-			onClick={() => store.toggleGroup(group.id)}
+			onClick={() => (lane ? store.toggleLane(group.id) : store.toggleGroup(group.id))}
 		>
-			{collapsed ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}
+			{collapsed ? (
+				<Glyph icons={store.config.icons} name={GridIcon.GroupCollapsed} size={12} weight="bold" />
+			) : (
+				<Glyph icons={store.config.icons} name={GridIcon.GroupExpanded} size={12} weight="bold" />
+			)}
 			{property ? groupLabel(store, property, group) : group.id}
 			<span className="fg-group-count">{group.count}</span>
 		</button>
 	);
 }
 
-export function AddButton<TRecord>({ store, groupId }: { store: GridStore<TRecord>; groupId?: string }) {
+export function AddButton<TRecord>({
+	store,
+	groupId,
+	laneId,
+}: { store: GridStore<TRecord>; groupId?: string; laneId?: string }) {
 	return (
-		<button type="button" className="fg-add-button" onClick={() => void store.createRecord({}, { groupId })}>
-			<Plus size={14} />
+		<button
+			type="button"
+			className="fg-add-button"
+			onClick={() => void store.createRecord({}, { groupId, laneId })}
+		>
+			<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 			{store.t('addRecord')}
 		</button>
 	);
@@ -224,7 +289,7 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 
 	return {
 		onMouseDown: (e: ReactMouseEvent) => {
-			if (e.button !== 0 || isInteractive(e.target)) return;
+			if (e.button !== 0 || store.isInteractive(e.target) || isEditor(e.target)) return;
 			if (!lineFromEvent(store, rootRef.current, e.target)) return;
 			// Keep focus on the view; an open editor commits through its blur.
 			e.preventDefault();
@@ -232,9 +297,13 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 		},
 
 		onClick: (e: ReactMouseEvent) => {
-			if (e.button !== 0 || isInteractive(e.target)) return;
+			if (e.button !== 0 || store.isInteractive(e.target) || isEditor(e.target)) return;
 			const line = lineFromEvent(store, rootRef.current, e.target);
 			if (!line) return;
+			if (store.opensOnClick && !(e.shiftKey || e.metaKey || e.ctrlKey || e.altKey)) {
+				store.openRecord(line.recordId);
+				return;
+			}
 			const fieldEl = (e.target as HTMLElement).closest<HTMLElement>('[data-key]');
 			const key = fieldEl?.dataset.key ?? store.primaryKey;
 			const property = key ? store.getProperty(key) : undefined;
@@ -258,19 +327,17 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 
 		onDoubleClick: (e: ReactMouseEvent) => {
 			if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.DoubleClick) return;
+			if (store.isInteractive(e.target)) return;
 			const line = lineFromEvent(store, rootRef.current, e.target);
 			if (line) store.openRecord(line.recordId);
 		},
 
 		onContextMenu: (e: ReactMouseEvent) => {
 			const line = lineFromEvent(store, rootRef.current, e.target);
-			if (!line || store.config.menus?.[GridMenu.RowContext] === false) return;
-			e.preventDefault();
+			if (!line) return;
 			const key = store.primaryKey;
-			if (key && !store.getState().selection.includes(line.recordId)) {
-				store.setActiveCell({ recordId: line.recordId, key, lineId: line.id });
-			}
-			store.openMenu(GridMenu.RowContext, new DOMRect(e.clientX, e.clientY, 0, 0), { recordId: line.recordId });
+			const cell = key ? { recordId: line.recordId, key, lineId: line.id } : undefined;
+			store.openRecordMenu(line.recordId, e.nativeEvent, cell);
 		},
 	};
 }
@@ -335,7 +402,7 @@ export function useLoadMore<TRecord>(
 	useEffect(() => {
 		const current = shown.current;
 		const tail = current[current.length - 1];
-		if (store.adapter.sync || !tail) return;
+		if (!store.paged || !tail) return;
 		if (!grouped) {
 			if (lines.indexOf(tail) >= lines.length - 10) store.loadMore();
 			return;

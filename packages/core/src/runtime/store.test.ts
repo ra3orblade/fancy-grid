@@ -388,3 +388,303 @@ it('InsertPlacement.After puts a new record right after its anchor', async () =>
 	const record = await store.createRecord({ name: 'After b' }, { placement: InsertPlacement.After, anchorId: 'b' });
 	expect(store.records.map((r) => r.id)).toEqual(['a', 'b', record!.id, 'c', 'd', 'e', 'f']);
 });
+
+describe('moving records between groups of a tags property', () => {
+	it('swaps only the tag of the column the card left', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		// a is tagged bug + api; drag its card from the bug column to the ui column.
+		store.reorderRecords(['a'], null, 'ui', undefined, 'bug');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['api', 'ui']);
+	});
+
+	it('drops only the source tag when the card goes to the empty column', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		store.reorderRecords(['a'], null, EMPTY_GROUP, undefined, 'api');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['bug']);
+	});
+
+	it('changes nothing when a card moves inside its own column', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		store.reorderRecords(['a'], 'e', 'bug', undefined, 'bug');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['bug', 'api']);
+	});
+});
+
+describe('GridStore with a store source', () => {
+	/** A tiny external store: what MobX, TanStack Query or Redux look like from the grid's side. */
+	function external(overrides: Record<string, unknown> = {}, methods: Record<string, unknown> = {}) {
+		let records = tasks;
+		let status: { loading?: boolean; error?: unknown; hasMore?: boolean } = {};
+		const listeners = new Set<() => void>();
+		const write = (next: Task[], nextStatus = status) => {
+			records = next;
+			status = nextStatus;
+			for (const l of listeners) l();
+		};
+		const api = {
+			update: vi.fn((patches: { id: string; next: Task }[]) => {
+				const byId = new Map(patches.map((p) => [p.id, p.next]));
+				write(records.map((r) => byId.get(r.id) ?? r));
+			}),
+			remove: vi.fn((ids: string[]) => write(records.filter((r) => !ids.includes(r.id)))),
+			create: vi.fn((init: Partial<Task>) => {
+				const record = { ...tasks[0]!, ...init, id: 'z', name: 'New' } as Task;
+				write([...records, record]);
+				return record;
+			}),
+			reorder: vi.fn((ids: string[], beforeId: string | null) => {
+				const moved = records.filter((r) => ids.includes(r.id));
+				const rest = records.filter((r) => !ids.includes(r.id));
+				const at = beforeId === null ? rest.length : rest.findIndex((r) => r.id === beforeId);
+				write([...rest.slice(0, at), ...moved, ...rest.slice(at)]);
+			}),
+			...methods,
+		};
+		const onError = vi.fn();
+		const { store } = make({
+			source: {
+				kind: SourceKind.Store,
+				getId: (t: Task) => t.id,
+				getSnapshot: () => records,
+				subscribe: (fn: () => void) => {
+					listeners.add(fn);
+					return () => listeners.delete(fn);
+				},
+				getStatus: () => status,
+				...api,
+				...overrides,
+			} as GridConfig<Task>['source'],
+			lifecycle: { onError },
+		});
+		return { store, api, write, onError, get: () => records };
+	}
+
+	it('reads the snapshot and follows the store', () => {
+		const { store, write } = external();
+		expect(ids(store)).toBe('abcdef');
+		store.setSorts([{ id: 's', key: 'points', direction: SortDirection.Desc }]);
+		expect(ids(store)).toBe('fbdaec');
+		write(tasks.slice(0, 3));
+		expect(ids(store)).toBe('bac');
+	});
+
+	it('shows the status the store reports and asks it for more', () => {
+		const loadMore = vi.fn();
+		const { store, write } = external({ loadMore });
+		write([], { loading: true });
+		expect(store.getState().loading).toBe(true);
+		write(tasks.slice(0, 2), { hasMore: true });
+		expect(store.getState().loading).toBe(false);
+		expect(store.hasMore).toBe(true);
+		expect(store.paged).toBe(true);
+		store.loadMore();
+		expect(loadMore).toHaveBeenCalledTimes(1);
+		write(tasks, { hasMore: false });
+		expect(store.hasMore).toBe(false);
+		store.loadMore();
+		expect(loadMore).toHaveBeenCalledTimes(1);
+	});
+
+	it('hands updates, removal and creation to the store', async () => {
+		const { store, api, get } = external();
+		store.setValue('a', 'points', 99);
+		expect(api.update).toHaveBeenCalledTimes(1);
+		expect(get().find((r) => r.id === 'a')!.points).toBe(99);
+		expect(store.getRecord('a')!.points).toBe(99);
+
+		store.removeRecords(['b']);
+		await flush();
+		expect(api.remove).toHaveBeenCalledWith(['b']);
+		expect(ids(store)).toBe('acdef');
+
+		await store.createRecord();
+		expect(ids(store)).toBe('acdefz');
+	});
+
+	it('lets the store keep the row order', async () => {
+		const { store, api, get } = external();
+		store.reorderRecords(['e'], 'b');
+		await flush();
+		expect(api.reorder).toHaveBeenCalledWith(['e'], 'b', undefined);
+		expect(
+			get()
+				.map((r) => r.id)
+				.join('')
+		).toBe('aebcdf');
+		expect(ids(store)).toBe('aebcdf');
+		expect(store.view.manualOrder).toBeUndefined();
+	});
+
+	it('keeps a manual order in the view when the store has no reorder', async () => {
+		const { store, get } = external({ reorder: undefined });
+		store.reorderRecords(['e'], 'b');
+		await flush();
+		expect(ids(store)).toBe('aebcdf');
+		expect(
+			get()
+				.map((r) => r.id)
+				.join('')
+		).toBe('abcdef');
+	});
+
+	it('draws a pending write until the store answers, and drops it on failure', async () => {
+		let settle: (fail?: boolean) => void = () => {};
+		const pending = () =>
+			new Promise<void>((resolve, reject) => {
+				settle = (fail) => (fail ? reject(new Error('nope')) : resolve());
+			});
+		const { store, onError, write } = external({}, { update: vi.fn(pending), reorder: vi.fn(pending) });
+
+		store.setValue('a', 'points', 99);
+		expect(store.getRecord('a')!.points).toBe(99); // not in the store yet
+		write(tasks.map((r) => (r.id === 'a' ? { ...r, points: 99 } : r)));
+		settle();
+		await flush();
+		expect(store.getRecord('a')!.points).toBe(99);
+
+		store.setValue('b', 'points', 1);
+		expect(store.getRecord('b')!.points).toBe(1);
+		settle(true);
+		await flush();
+		expect(store.getRecord('b')!.points).toBe(tasks[1]!.points);
+		expect(onError).toHaveBeenCalledTimes(1);
+
+		store.reorderRecords(['e'], 'b');
+		await flush();
+		expect(ids(store)).toBe('aebcdf');
+		settle(true);
+		await flush();
+		expect(ids(store)).toBe('abcdef');
+		expect(onError).toHaveBeenCalledTimes(2);
+	});
+
+	it('asks the store for the next page once until it answers, however many groups ask', () => {
+		const loadMore = vi.fn();
+		const { store, write } = external({ loadMore });
+		write(tasks.slice(0, 4), { hasMore: true });
+		store.setGroupBy('status');
+		const groups = store.getState().groups!.map((g) => g.id);
+		expect(groups.length).toBeGreaterThan(1);
+		for (const id of groups) store.loadMore(id);
+		expect(loadMore).toHaveBeenCalledTimes(1);
+		write(tasks, { hasMore: true });
+		for (const id of groups) store.loadMore(id);
+		expect(loadMore).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps its records on screen while the store fetches more', () => {
+		const { store, write } = external();
+		write(tasks.slice(0, 2), { loading: true, hasMore: true });
+		expect(store.getState().loading).toBe(false);
+		expect(ids(store)).toBe('ab');
+		write([], { loading: true });
+		expect(store.getState().loading).toBe(true);
+	});
+
+	it('follows a store that changes its array in place', async () => {
+		const records = [...tasks];
+		const listeners = new Set<() => void>();
+		const { store } = make({
+			source: {
+				kind: SourceKind.Store,
+				getId: (t: Task) => t.id,
+				getSnapshot: () => records,
+				subscribe: (fn: () => void) => {
+					listeners.add(fn);
+					return () => listeners.delete(fn);
+				},
+				// Never answers: the removal of f stays drawn over the snapshot, so the grid holds a copy.
+				remove: () => new Promise<void>(() => {}),
+			},
+		});
+		store.removeRecords(['f']);
+		await flush();
+		expect(ids(store)).toBe('abcde');
+		records.splice(1, 1);
+		for (const l of listeners) l();
+		expect(ids(store)).toBe('acde');
+	});
+
+	it('works on the snapshot once per reload, not once per group', async () => {
+		const snapshot = [...tasks];
+		const filter = vi.spyOn(snapshot, 'filter');
+		const { store } = make({
+			source: {
+				kind: SourceKind.Store,
+				getId: (t: Task) => t.id,
+				getSnapshot: () => snapshot,
+				subscribe: () => () => {},
+				// Never answers, so the removal stays drawn over the snapshot.
+				remove: () => new Promise<void>(() => {}),
+			},
+		});
+		store.setGroupBy('status');
+		store.removeRecords(['a']);
+		await flush();
+		expect(store.getState().groups!.length).toBeGreaterThan(1);
+		// A new pending removal: one pass over the snapshot for every group.
+		filter.mockClear();
+		store.removeRecords(['b']);
+		await flush();
+		expect(filter).toHaveBeenCalledTimes(1);
+		expect(store.getRecord('a')).toBeUndefined();
+		expect(store.getRecord('b')).toBeUndefined();
+		// Nothing changed: no pass at all.
+		store.refresh();
+		expect(filter).toHaveBeenCalledTimes(1);
+	});
+
+	it('follows a config that adds or takes away a method', () => {
+		const base = {
+			kind: SourceKind.Store,
+			getId: (t: Task) => t.id,
+			getSnapshot: () => tasks,
+			subscribe: () => () => {},
+		} as const;
+		const update = vi.fn();
+		const { store, config } = make({ source: base });
+		expect(store.canEdit(tasks[0]!, 'points')).toBe(false);
+
+		const editable = { ...config, source: { ...base, update } };
+		store.setConfig(editable);
+		expect(store.canEdit(tasks[0]!, 'points')).toBe(true);
+		store.setValue('a', 'points', 42);
+		expect(update).toHaveBeenCalledTimes(1);
+
+		store.setConfig({ ...editable, source: { ...base } });
+		expect(store.canEdit(tasks[0]!, 'points')).toBe(false);
+		expect(() => store.setValue('a', 'points', 43)).not.toThrow();
+		expect(update).toHaveBeenCalledTimes(1);
+	});
+
+	it('reloads when the config brings a new getStatus', () => {
+		const { store, config } = make({
+			source: {
+				kind: SourceKind.Store,
+				getId: (t: Task) => t.id,
+				getSnapshot: () => [],
+				subscribe: () => () => {},
+				getStatus: () => ({}),
+			},
+		});
+		expect(store.getState().loading).toBe(false);
+		store.setConfig({
+			...config,
+			source: { ...config.source, getStatus: () => ({ loading: true }) } as typeof config.source,
+		});
+		expect(store.getState().loading).toBe(true);
+	});
+
+	it('hides what the source cannot do', () => {
+		const { store } = external({ create: undefined, remove: undefined, update: undefined });
+		expect(store.canCreate).toBe(false);
+		expect(store.canRemove).toBe(false);
+		expect(store.canEdit(tasks[0]!, 'points')).toBe(false);
+	});
+});

@@ -3,7 +3,6 @@
  * The calendar holds focus, so the whole picker works from the keyboard.
  */
 
-import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import type { MenuCtx } from '@react-fancy-menus/core';
 import { type KeyboardEvent, useMemo, useState } from 'react';
 import {
@@ -16,7 +15,8 @@ import {
 	withTimeOf,
 } from '../engine/calendar';
 import { toTime } from '../engine/values';
-import { GridMenu, PropertyKind } from '../types/enums';
+import { Glyph } from '../runtime/icons';
+import { GridIcon, GridMenu, PropertyKind } from '../types/enums';
 import { useAutoFocus } from './controls';
 import { type GridMenuData, customMenu, useMenuGrid } from './shared';
 
@@ -125,7 +125,7 @@ function CellDateBody({ data, menu }: { data: CellDateData; menu: MenuCtx }) {
 						onMouseDown={(e) => e.preventDefault()}
 						onClick={() => setCursor(addCalendarMonths(cursor, -1))}
 					>
-						<CaretLeft size={12} weight="bold" />
+						<Glyph icons={grid.config.icons} name={GridIcon.Previous} size={12} weight="bold" />
 					</button>
 					<button
 						type="button"
@@ -134,7 +134,7 @@ function CellDateBody({ data, menu }: { data: CellDateData; menu: MenuCtx }) {
 						onMouseDown={(e) => e.preventDefault()}
 						onClick={() => setCursor(addCalendarMonths(cursor, 1))}
 					>
-						<CaretRight size={12} weight="bold" />
+						<Glyph icons={grid.config.icons} name={GridIcon.Next} size={12} weight="bold" />
 					</button>
 				</div>
 				<div

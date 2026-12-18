@@ -2,23 +2,38 @@ import type { MenuConfig } from '@react-fancy-menus/core';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flattenRules } from '../engine/filter';
-import { byText, change, cleanup, click, makeStore, press, render, texts } from '../test/dom';
+import { properties } from '../engine/fixtures';
+import { GridView } from '../runtime/grid-view';
+import { byText, change, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
 import {
 	AggregateKind,
 	Align,
+	CalendarRange,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	DateBucket,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
 	GridMenu,
+	GroupOrder,
 	PropertyKind,
 	SortDirection,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { FilterGroup } from '../types/view';
-import { aggregateMenu, groupMenu, propertyEditMenu, propertyListMenu, rowContextMenu } from './actions';
-import { cellSelectMenu, filterMenu, filterValueMenu, sortMenu, viewSettingsMenu } from './editors';
+import {
+	aggregateMenu,
+	groupMenu,
+	propertyEditMenu,
+	propertyKindMenu,
+	propertyListMenu,
+	rowContextMenu,
+} from './actions';
+import { cellSelectMenu, filterMenu, filterValueMenu, propertyCreateMenu, sortMenu, viewSettingsMenu } from './editors';
 import { type ActionItem, defaultMenus, gridMenus } from './index';
 
 afterEach(cleanup);
@@ -72,6 +87,9 @@ describe('column menu', () => {
 			'desc',
 			'filter',
 			'calculate',
+			'rename',
+			'icon-only',
+			'wrap',
 			'align-left',
 			'align-center',
 			'align-right',
@@ -88,6 +106,41 @@ describe('column menu', () => {
 		expect(idsOf(items(propertyEditMenu, made, { key: 'points' }))).not.toContain('group');
 	});
 
+	it('renames a column for this view, shows it as an icon, and wraps it', () => {
+		const made = makeStore();
+		const { store } = made;
+		const el = render(withStore(store, <GridView />));
+		const head = () => el.querySelector<HTMLElement>('.fg-head-cell[data-key="points"]')!;
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		const input = head().querySelector<HTMLInputElement>('.fg-head-rename')!;
+		expect(input.value).toBe('Points');
+		input.value = 'Estimate';
+		press(input, 'Enter');
+		expect(store.view.properties.find((p) => p.key === 'points')!.label).toBe('Estimate');
+		expect(head().querySelector('.fg-head-name')!.textContent).toBe('Estimate');
+		// The property itself keeps its name; another view does not see the label.
+		expect(store.getProperty('points')!.name).toBe('Points');
+		// Escape keeps it; clearing it, or giving the property's own name, removes it.
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		press(head().querySelector('.fg-head-rename')!, 'Escape');
+		expect(store.columnLabel('points')).toBe('Estimate');
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		const again = head().querySelector<HTMLInputElement>('.fg-head-rename')!;
+		again.value = ' Points ';
+		press(again, 'Enter');
+		expect(store.view.properties.find((p) => p.key === 'points')!.label).toBeUndefined();
+
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'icon-only', made));
+		expect(head().querySelector('.fg-head-name[data-icon-only]')).not.toBeNull();
+		expect(head().getAttribute('title')).toBe('Points');
+		act(() => run(items(propertyEditMenu, made, { key: 'name' }), 'wrap', made));
+		const row = el.querySelector<HTMLElement>('.fg-body > .fg-row[data-line]')!;
+		expect(row.querySelector('[data-key="name"]')!.hasAttribute('data-wrap')).toBe(true);
+		expect(row.querySelector('[data-key="points"]')!.hasAttribute('data-wrap')).toBe(false);
+		// Wrapping rows are measured, not fixed.
+		expect(row.style.height).toBe('');
+	});
+
 	it('loses the entries of features that are off', () => {
 		const made = makeStore({
 			features: {
@@ -97,9 +150,12 @@ describe('column menu', () => {
 				aggregates: false,
 				frozen: false,
 				columnVisibility: false,
+				columnRename: false,
+				wrap: false,
 			},
 		});
 		expect(idsOf(items(propertyEditMenu, made, { key: 'status' }))).toEqual([
+			'icon-only',
 			'align-left',
 			'align-center',
 			'align-right',
@@ -180,6 +236,83 @@ describe('aggregate, group and row menus', () => {
 		expect(made.store.view.groupBy).toBeUndefined();
 	});
 
+	it('offers the date span and group order of the grouped view, and regroups with them', () => {
+		const made = makeStore();
+		const { store } = made;
+		run(items(groupMenu, made), 'status', made);
+		// Not a date: only the order.
+		expect(idsOf(items(groupMenu, made)).slice(5)).toEqual([
+			's-order',
+			`order:${GroupOrder.Manual}`,
+			`order:${GroupOrder.CountAsc}`,
+			`order:${GroupOrder.CountDesc}`,
+			'hide-empty',
+		]);
+		run(items(groupMenu, made), `order:${GroupOrder.CountDesc}`, made);
+		const counts = store.getState().groups!.map((g) => g.count);
+		expect(counts).toEqual([...counts].sort((a, b) => b - a));
+
+		run(items(groupMenu, made), 'due', made);
+		// The order mode belongs to the view and stays; the bucket starts at the day.
+		expect(store.view.groupBy).toMatchObject({
+			key: 'due',
+			orderMode: GroupOrder.CountDesc,
+		});
+		expect(store.view.groupBy?.dateBucket).toBeUndefined();
+		const list = items(groupMenu, made);
+		expect(list.find((i) => i.id === `bucket:${DateBucket.Day}`)!.checked).toBe(true);
+		const days = store.getState().groups!.length;
+		store.toggleGroup(store.getState().groups![0]!.id);
+		run(list, `bucket:${DateBucket.Month}`, made);
+		expect(store.view.groupBy).toMatchObject({ dateBucket: DateBucket.Month, collapsed: [] });
+		expect(store.getState().groups!.length).toBeLessThan(days);
+	});
+
+	it('offers lanes on a board, by properties a card has one value of', () => {
+		const made = makeStore({
+			views: {
+				initial: [
+					{
+						id: 'v',
+						name: 'B',
+						kind: ViewKind.Board,
+						groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
+					},
+				],
+			},
+		});
+		const lanes = () => idsOf(items(groupMenu, made)).filter((id) => id.startsWith('lane:'));
+		expect(lanes()).toEqual(['lane:', 'lane:done']);
+		run(items(groupMenu, made), 'lane:done', made);
+		expect(made.store.view.groupBy!.laneKey).toBe('done');
+		// Grouping by another property keeps the lanes, unless it is the lane property.
+		made.store.setGroupBy('tags');
+		expect(made.store.view.groupBy!.laneKey).toBe('done');
+		made.store.setGroupBy('done');
+		expect(made.store.view.groupBy!.laneKey).toBeUndefined();
+
+		run(items(groupMenu, made), 'hide-empty', made);
+		expect(made.store.view.groupBy!.hideEmpty).toBe(true);
+		expect(lanes()).toEqual(['lane:', 'lane:status']);
+		// Not on other layouts, nor with the feature off.
+		made.store.setViewKind(ViewKind.Grid);
+		expect(lanes()).toEqual([]);
+		const off = makeStore({
+			features: { grouping: { lanes: false } },
+			views: { initial: [{ id: 'v', name: 'B', kind: ViewKind.Board }] },
+		});
+		expect(idsOf(items(groupMenu, off)).filter((id) => id.startsWith('lane:'))).toEqual([]);
+	});
+
+	it('hides a group option offered once or not at all', () => {
+		const made = makeStore({ features: { grouping: { dateBuckets: [DateBucket.Month], orders: [] } } });
+		run(items(groupMenu, made), 'due', made);
+		expect(idsOf(items(groupMenu, made))).toEqual(['__none__', 'status', 'tags', 'due', 'done', 'hide-empty']);
+		// What a feature list leaves out cannot be set either.
+		made.store.setGroupOptions({ dateBucket: DateBucket.Year, orderMode: GroupOrder.CountAsc });
+		expect(made.store.view.groupBy?.dateBucket).toBeUndefined();
+	});
+
 	it('deletes the clicked row, or the whole selection when it is part of it', async () => {
 		const made = makeStore();
 		expect(idsOf(items(rowContextMenu, made, { recordId: 'a' }))).toEqual(['delete']);
@@ -213,9 +346,38 @@ describe('aggregate, group and row menus', () => {
 		const list = items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<
 			Record<string, unknown>
 		>;
-		expect(list.map((i) => i.id)).toEqual(['name', 'status', 'tags', 'points', 'due', 'done']);
+		expect(list.map((i) => i.id)).toEqual([
+			'name',
+			'status',
+			'tags',
+			'points',
+			'due',
+			'done',
+			'fg-divider',
+			'fg-filter-row',
+		]);
 		expect(list.find((i) => i.id === 'tags')!.visible).toBe(false);
 		expect(list.find((i) => i.id === 'name')!.primary).toBe(true);
+	});
+
+	it('ends with the filter-row switch, which the feature or a non-grid view removes', () => {
+		const made = makeStore();
+		const list = () =>
+			items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<Record<string, unknown>>;
+		const toggle = () => list().find((i) => i.filterRow);
+		expect(toggle()!.visible).toBe(false);
+		made.store.showFilterRow(true);
+		expect(toggle()!.visible).toBe(true);
+		const row = (propertyListMenu.body as any).rows.find((r: any) => r.match?.(toggle()));
+		row.onSwitch(toggle(), false, { data: { grid: made.store.ctx } });
+		expect(made.store.filterRowVisible).toBe(false);
+
+		expect(
+			items(propertyListMenu as MenuConfig<any, any, any>, makeStore({ features: { filterRow: false } })).length
+		).toBe(6);
+		expect(
+			items(propertyListMenu as MenuConfig<any, any, any>, makeStore({ features: { filtering: false } })).length
+		).toBe(6);
 	});
 });
 
@@ -246,6 +408,57 @@ describe('filter menu', () => {
 
 		click(el.querySelector('.fg-rule .fg-menu-remove'));
 		expect(made.store.view.filter.rules).toEqual([]);
+	});
+
+	it('compares with now or a context value, which the host can change', () => {
+		const made = makeStore({ filterContext: { due: '2026-03-12' } });
+		const { store } = made;
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		change(el.querySelector('.fg-rule select'), 'due');
+		const source = () => el.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]');
+		expect([...source()!.options].map((o) => o.textContent)).toEqual(['Value', 'Now', 'Context']);
+
+		change(source(), FilterRefKind.Now);
+		change(el.querySelectorAll('.fg-rule select')[1], FilterCondition.Less);
+		expect(flattenRules(store.view.filter)[0]).toMatchObject({
+			ref: { kind: FilterRefKind.Now },
+			value: undefined,
+		});
+		// Every dated fixture lies before today.
+		expect(store.records.map((r) => r.id)).toEqual(['a', 'b', 'd', 'e', 'f']);
+		expect(el.querySelector('.fg-rule input')).toBeNull();
+
+		change(source(), FilterRefKind.Context);
+		change(el.querySelectorAll('.fg-rule select')[1], FilterCondition.Equal);
+		expect(flattenRules(store.view.filter)[0]).toMatchObject({ ref: { kind: FilterRefKind.Context, key: 'due' } });
+		expect(store.records.map((r) => r.id)).toEqual(['b']);
+		// The host moves on to another day: the view reloads with it.
+		act(() => store.setConfig({ ...store.config, filterContext: { due: '2026-03-10' } }));
+		expect(store.records.map((r) => r.id)).toEqual(['a', 'd']);
+
+		change(source(), 'value');
+		expect(flattenRules(store.view.filter)[0]!.ref).toBeUndefined();
+		expect(el.querySelector('.fg-rule input[type="date"]')).not.toBeNull();
+	});
+
+	it('offers another property of the same kind, and no source switch when refs are off', () => {
+		const props = [...properties, { key: 'start', kind: PropertyKind.Date, name: 'Start' }];
+		const made = makeStore({ properties: props as any });
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		change(el.querySelector('.fg-rule select'), 'due');
+		change(el.querySelector('select[aria-label="Compare with"]'), FilterRefKind.Property);
+		const key = el.querySelector<HTMLSelectElement>('select[aria-label="Property"]')!;
+		expect([...key.options].map((o) => o.textContent)).toEqual(['Start']);
+		expect(flattenRules(made.store.view.filter)[0]!.ref).toEqual({ kind: FilterRefKind.Property, key: 'start' });
+		cleanup();
+
+		const off = makeStore({ features: { filtering: { refs: false } }, filterContext: { x: 1 } });
+		const menu = body(filterMenu, off).el;
+		click(byText(menu, '.fg-menu-action', 'Add filter'));
+		change(menu.querySelector('.fg-rule select'), 'due');
+		expect(menu.querySelector('select[aria-label="Compare with"]')).toBeNull();
 	});
 
 	it('switches between And and Or from the second rule', () => {
@@ -401,6 +614,8 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
+			'Timeline',
 		]);
 		expect(byText(el, '.fg-menu-row span', 'Row height')).toBeDefined();
 
@@ -431,9 +646,36 @@ describe('view settings menu', () => {
 		const select = el.querySelector<HTMLSelectElement>('.fg-menu-row select')!;
 		expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'Shots', 'Site']);
 		change(select, 'shots');
-		expect(made.store.view.card).toEqual({ size: CardSize.Medium, coverKey: 'shots' });
-		change(select, '');
-		expect(made.store.view.card?.coverKey).toBeUndefined();
+		expect(made.store.view.card).toMatchObject({
+			size: CardSize.Medium,
+			cover: CardCover.Property,
+			coverKey: 'shots',
+		});
+		change(select, CardCover.None);
+		expect(made.store.view.card?.cover).toBe(CardCover.None);
+	});
+
+	it('offers a computed cover, its shape, and the property names on cards', () => {
+		const made = makeStore({
+			views: { cards: { getCover: () => 'data:image/png;base64,', coverLabel: 'First image' } },
+		});
+		const { el } = open(made);
+		click(byText(el, '.fg-segmented button', 'Gallery'));
+		const select = el.querySelector<HTMLSelectElement>('.fg-menu-row select')!;
+		// Unset with getCover: the computed cover is the default.
+		expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'First image']);
+		expect(select.value).toBe(CardCover.Computed);
+		click(byText(el, '.fg-segmented button', 'Square'));
+		expect(made.store.view.card?.aspect).toBe(CardAspect.Square);
+		click(byText(el, '.fg-segmented button', 'Fixed'));
+		expect(made.store.view.card?.aspect).toBeUndefined();
+		const labels = [...el.querySelectorAll('.fg-menu-row')].find((r) =>
+			r.textContent?.startsWith('Property names')
+		)!;
+		click(labels.querySelector('[role="switch"]'));
+		expect(made.store.view.card?.hideLabels).toBe(true);
+		change(select, CardCover.None);
+		expect(texts(el, '.fg-menu-row > span').includes('Cover shape')).toBe(false);
 	});
 
 	it('limits layouts to `views.kinds`, hides the picker for one, and drops Board without grouping', () => {
@@ -452,7 +694,29 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
+			'Timeline',
 		]);
+	});
+
+	it('offers every host layout of views.custom under its own label, and switches between them', () => {
+		const made = makeStore({
+			views: {
+				custom: {
+					calendar: { label: 'Calendar', render: () => null },
+					timeline: { label: 'Timeline', render: () => null },
+				},
+			},
+			features: { views: { kinds: [ViewKind.Grid, ViewKind.Custom] } },
+		});
+		const { el } = open(made);
+		expect(texts(el, '.fg-segmented[data-fill] button')).toEqual(['Grid', 'Calendar', 'Timeline']);
+		click(byText(el, '.fg-segmented[data-fill] button', 'Timeline'));
+		expect(made.store.view).toMatchObject({ kind: ViewKind.Custom, customId: 'timeline' });
+		made.store.setViewKind(ViewKind.Custom, made.store.view.id, 'calendar');
+		expect(made.store.view.customId).toBe('calendar');
+		made.store.setViewKind(ViewKind.Grid);
+		expect(made.store.view.customId).toBeUndefined();
 	});
 
 	it('lists the custom layout under its label when a renderer is configured', () => {
@@ -464,6 +728,8 @@ describe('view settings menu', () => {
 			'Gallery',
 			'Chart',
 			'Graph',
+			'Calendar',
+			'Timeline',
 			'Timeline',
 		]);
 	});
@@ -572,5 +838,164 @@ describe('chart and graph settings', () => {
 		change(select(el, 'Colour by'), 'status');
 		click(el.querySelector('[role="switch"][aria-label="Labels"]'));
 		expect(store.view.graph).toMatchObject({ colorKey: 'status', showLabels: false });
+	});
+
+	it('edits a calendar: date, end and the first day of the week', () => {
+		const props = [
+			...properties,
+			{ key: 'start', kind: PropertyKind.Date, name: 'Start', weekStart: 0 },
+		] as typeof properties;
+		const { el, store } = openFor(ViewKind.Calendar, { properties: props });
+		expect(store.view.calendar).toMatchObject({ dateKey: 'due', endKey: undefined, range: CalendarRange.Month });
+		expect(texts(el, 'select[aria-label="End date"] option')).toEqual(['None (one day)', 'Start']);
+		expect(select(el, 'Week starts on')!.value).toBe('1');
+		change(select(el, 'Date'), 'start');
+		// The end cannot be the date itself; the week now starts where Start's does.
+		expect(texts(el, 'select[aria-label="End date"] option')).toEqual(['None (one day)', 'Due']);
+		expect(select(el, 'Week starts on')!.value).toBe('0');
+		change(select(el, 'End date'), 'due');
+		change(select(el, 'Week starts on'), '3');
+		expect(store.view.calendar).toEqual({
+			dateKey: 'start',
+			endKey: 'due',
+			range: CalendarRange.Month,
+			weekStart: 3,
+		});
+		expect(store.calendarWeekStart).toBe(3);
+	});
+
+	it('edits a timeline: dates, sections, colour, arrows and switches', () => {
+		const props = [
+			...properties,
+			{ key: 'start', kind: PropertyKind.Date, name: 'Start' },
+			{ key: 'blockedBy', kind: PropertyKind.Reference, name: 'Blocked by', options: [] },
+		] as typeof properties;
+		const { el, store } = openFor(ViewKind.Timeline, { properties: props });
+		expect(store.view.timeline).toMatchObject({ startKey: 'due', endKey: undefined, scale: TimelineScale.Week });
+		change(select(el, 'Start date'), 'start');
+		change(select(el, 'End date'), 'due');
+		change(select(el, 'Sections by'), 'status');
+		change(select(el, 'Colour by'), 'status');
+		change(select(el, 'Arrows from'), 'blockedBy');
+		// Only single-valued kinds that may group make sections; only selects colour.
+		expect(texts(el, 'select[aria-label="Sections by"] option')).not.toContain('Tags');
+		expect(texts(el, 'select[aria-label="Colour by"] option')).toEqual(['None', 'Status']);
+		click(el.querySelector('[role="switch"][aria-label="Shade weekends"]'));
+		expect(store.view.timeline).toMatchObject({
+			startKey: 'start',
+			endKey: 'due',
+			laneKey: 'status',
+			colorKey: 'status',
+			dependencyKey: 'blockedBy',
+			showWeekends: false,
+			showToday: true,
+		});
+		// No sections when grouping is off.
+		cleanup();
+		const off = openFor(ViewKind.Timeline, { properties: props, features: { grouping: false } });
+		expect(select(off.el, 'Sections by')).toBeNull();
+	});
+});
+
+describe('property editing (lifecycle hooks)', () => {
+	const hooks = () => ({
+		onPropertyCreate: vi.fn((_request: unknown): string | undefined => 'estimate'),
+		onPropertyChangeKind: vi.fn(),
+		onPropertyDelete: vi.fn(),
+	});
+
+	it('offers nothing without hooks, and only what the hooks allow with them', () => {
+		const bare = makeStore();
+		expect(idsOf(items(propertyEditMenu, bare, { key: 'points' }))).not.toContain('kind');
+		expect(bare.store.canCreateProperty).toBe(false);
+		const list = (made: Made) =>
+			(items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<{ id: string }>).map(
+				(i) => i.id
+			);
+		expect(list(bare)).not.toContain('fg-create');
+
+		const lifecycle = hooks();
+		const made = makeStore({ lifecycle });
+		expect(idsOf(items(propertyEditMenu, made, { key: 'points' })).slice(-3)).toEqual([
+			'kind',
+			'insert-right',
+			'delete-property',
+		]);
+		// The title stays.
+		expect(idsOf(items(propertyEditMenu, made, { key: 'name' }))).not.toContain('delete-property');
+		expect(list(made)).toContain('fg-create');
+		// Turned off, the hooks are not offered.
+		const off = makeStore({ lifecycle, features: { propertyEditing: false } });
+		expect(idsOf(items(propertyEditMenu, off, { key: 'points' }))).not.toContain('kind');
+		expect(list(off)).not.toContain('fg-create');
+	});
+
+	it('changes a kind and deletes through the hooks', async () => {
+		const lifecycle = hooks();
+		const made = makeStore({
+			lifecycle,
+			features: { propertyEditing: { kinds: [PropertyKind.Text, PropertyKind.Number] } },
+		});
+		const kinds = items(propertyKindMenu, made, { key: 'points' });
+		expect(kinds.map((k) => [k.id, k.name, !!k.checked])).toEqual([
+			[PropertyKind.Text, 'Text', false],
+			[PropertyKind.Number, 'Number', true],
+		]);
+		run(kinds, PropertyKind.Text, made);
+		run(items(propertyEditMenu, made, { key: 'points' }), 'delete-property', made);
+		await act(async () => {});
+		expect(lifecycle.onPropertyChangeKind.mock.calls[0]!.slice(0, 2)).toEqual(['points', PropertyKind.Text]);
+		expect(lifecycle.onPropertyDelete.mock.calls[0]![0]).toBe('points');
+	});
+
+	it('creates a property from a name and a kind, and shows it after its anchor once it arrives', async () => {
+		const lifecycle = hooks();
+		const made = makeStore({ lifecycle });
+		const { el, close } = body(propertyCreateMenu, made, { afterKey: 'status' });
+		change(el.querySelector('input'), 'Estimate');
+		click(byText(el, '.fg-menu-option', 'Number'));
+		await act(async () => {});
+		expect(close).toHaveBeenCalled();
+		expect(lifecycle.onPropertyCreate.mock.calls[0]![0]).toEqual({
+			name: 'Estimate',
+			kind: PropertyKind.Number,
+			afterKey: 'status',
+		});
+		// The host passes the new property in afterwards.
+		const columns = () => made.store.view.properties.map((p) => `${p.key}${p.visible ? '' : '-'}`);
+		expect(columns()).not.toContain('estimate');
+		act(() =>
+			made.store.setConfig({
+				...made.store.config,
+				properties: [
+					...made.store.config.properties,
+					{ key: 'estimate', kind: PropertyKind.Number, name: 'Estimate' },
+				],
+			})
+		);
+		expect(columns()).toEqual(['name', 'status', 'estimate', 'tags', 'points', 'due', 'done']);
+		// Removed from properties, it leaves the view.
+		act(() =>
+			made.store.setConfig({
+				...made.store.config,
+				properties: made.store.config.properties.filter((p) => p.key !== 'status'),
+			})
+		);
+		expect(columns()).toEqual(['name', 'estimate', 'tags', 'points', 'due', 'done']);
+	});
+
+	it('lets Enter create with the highlighted kind and an empty name fall back to the kind', async () => {
+		const lifecycle = hooks();
+		lifecycle.onPropertyCreate.mockReturnValue(undefined);
+		const made = makeStore({ lifecycle });
+		const { el } = body(propertyCreateMenu, made);
+		press(el.querySelector('input'), 'ArrowDown');
+		press(el.querySelector('input'), 'Enter');
+		await act(async () => {});
+		expect(lifecycle.onPropertyCreate.mock.calls[0]![0]).toEqual({
+			name: 'Long text',
+			kind: PropertyKind.LongText,
+			afterKey: undefined,
+		});
 	});
 });

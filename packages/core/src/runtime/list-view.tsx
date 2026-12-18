@@ -7,30 +7,45 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
-import { DropZone, RecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
+import { DetailRow } from './expansion';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
-
-const ROW_HEIGHT = 40;
-const GROUP_HEIGHT = 40;
-const ADD_HEIGHT = 36;
+import { useNativeDrag } from './native-drag';
+import { useRowScroll } from './scroll-target';
 
 export function ListView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const view = store.view;
 	const lines = store.lines;
 	const columns = store.layout.columns;
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A card's press belongs to the reorder drag when there is one.
+	const nativeDrag = useNativeDrag(store, rootRef, () => store.canReorder);
 	const scrollerRef = useRef<HTMLDivElement>(null);
+	const bodyRef = useRef<HTMLDivElement>(null);
 
+	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
+	const scroll = useRowScroll(store, scrollerRef, bodyRef);
+	// Rows the host draws (`views.list.render`) are as tall as their content: measured after paint.
+	const host = store.config.views?.list;
+	const measured = !!host?.render;
 	const virtualizer = useVirtualizer({
+		...scroll.options,
 		count: lines.length,
-		getScrollElement: () => scrollerRef.current,
 		estimateSize: (i) => {
-			const kind = lines[i]!.kind;
-			return kind === LineKind.Record ? ROW_HEIGHT : kind === LineKind.AddRow ? ADD_HEIGHT : GROUP_HEIGHT;
+			const line = lines[i]!;
+			const { metrics } = store;
+			if (line.kind === LineKind.Detail)
+				return store.config.views?.expansion?.estimateHeight?.(line.record) ?? metrics.detailHeight;
+			return line.kind === LineKind.Record
+				? (host?.estimateHeight?.(line.record) ?? metrics.listRowHeight)
+				: line.kind === LineKind.AddRow
+					? metrics.addRowHeight
+					: metrics.groupHeight;
 		},
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 10,
@@ -42,7 +57,7 @@ export function ListView<TRecord = any>() {
 		if (index !== -1) virtualizer.scrollToIndex(index, { align: 'auto' });
 	});
 	useLayoutEffect(() => {
-		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+		if (state.scrollRev) scroll.toTop();
 	}, [state.scrollRev]);
 	const visible = items.flatMap((item) => lines[item.index] ?? []);
 	useLoadMore(store, lines, visible, !!state.groups);
@@ -58,6 +73,7 @@ export function ListView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid fg-list"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
@@ -67,6 +83,8 @@ export function ListView<TRecord = any>() {
 					aria-busy={state.loading || undefined}
 					aria-activedescendant={activeCellId(store, idPrefix)}
 					data-loading={state.loading || undefined}
+					data-fits={store.autoHeight || undefined}
+					data-page-scroll={scroll.page || undefined}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
@@ -74,13 +92,18 @@ export function ListView<TRecord = any>() {
 					onPaste={(e) => handlePaste(store, e)}
 				>
 					<div ref={scrollerRef} className="fg-scroller">
-						<div className="fg-body" style={{ height: virtualizer.getTotalSize() }} {...handlers}>
+						<div
+							ref={bodyRef}
+							className="fg-body"
+							style={{ height: virtualizer.getTotalSize() }}
+							{...handlers}
+						>
 							{items.map((item) => {
 								const line = lines[item.index];
 								if (!line) return null;
 								const style: CSSProperties = {
-									transform: `translateY(${item.start}px)`,
-									height: item.size,
+									transform: `translateY(${item.start - scroll.margin}px)`,
+									height: measured && line.kind === LineKind.Record ? undefined : item.size,
 								};
 
 								if (line.kind === LineKind.Record) {
@@ -95,10 +118,26 @@ export function ListView<TRecord = any>() {
 											activeKey={isActive ? state.activeCell!.key : null}
 											editing={state.editing?.cell.lineId === line.id ? state.editing : null}
 											selected={selected.has(line.recordId)}
+											current={line.recordId === store.currentRecordId}
 											className={`fg-row fg-list-row ${rowClassName?.(line.record, store.ctx) ?? ''}`}
 											style={style}
 											dragging={dnd.ids.includes(line.recordId)}
 											drop={dnd.valid && dnd.lineId === line.id ? dnd.edge : undefined}
+											render={host?.render}
+											measure={measured ? virtualizer.measureElement : undefined}
+											index={item.index}
+										/>
+									);
+								}
+								if (line.kind === LineKind.Detail) {
+									return (
+										<DetailRow
+											key={line.id}
+											store={store}
+											line={line}
+											index={item.index}
+											measure={virtualizer.measureElement}
+											style={{ transform: style.transform }}
 										/>
 									);
 								}
@@ -116,6 +155,7 @@ export function ListView<TRecord = any>() {
 											key={line.id}
 											className="fg-row fg-group"
 											style={style}
+											data-group-header={line.group.id}
 											data-collapsed={line.collapsed || undefined}
 										>
 											<GroupToggle store={store} group={line.group} collapsed={line.collapsed} />

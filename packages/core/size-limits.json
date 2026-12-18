@@ -1,0 +1,15 @@
+{
+	"headroom": 0.05,
+	"entries": [
+		{
+			"entry": "dist/index.js",
+			"export": "FancyGrid",
+			"maxKB": 580
+		},
+		{
+			"entry": "dist/grid.js",
+			"export": "FancyGrid",
+			"maxKB": 366
+		}
+	]
+}

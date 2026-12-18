@@ -22,9 +22,13 @@
 	--fg-head-fg: var(--fg-muted-fg);
 	--fg-row-hover-bg: hsl(210 40% 98%);
 	--fg-row-selected-bg: hsl(214 95% 96%);
+	/* The record open beside the grid (currentRecordId). */
+	--fg-row-current-bg: hsl(214 60% 93%);
 	--fg-group-bg: var(--fg-bg);
 	--fg-cell-padding-x: 10px;
 	--fg-cell-padding-y: 8px;
+	/* Gap around a filter-row input inside its cell. */
+	--fg-filter-inset: 4px;
 
 	/* Cards (list, board, gallery) */
 	--fg-card-bg: var(--fg-bg);
@@ -33,6 +37,23 @@
 	--fg-card-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
 	--fg-board-column-bg: var(--fg-head-bg);
 	--fg-cover-bg: var(--fg-head-bg);
+	/* Calendar */
+	--fg-calendar-bar-bg: var(--fg-row-selected-bg);
+	--fg-calendar-row-height: 40px;
+	--fg-calendar-bar-fg: var(--fg-fg);
+	--fg-calendar-outside-bg: var(--fg-head-bg);
+	--fg-calendar-day-head: 28px;
+	--fg-calendar-more-height: 22px;
+	--fg-timeline-bar-bg: var(--fg-calendar-bar-bg);
+	--fg-timeline-bar-fg: var(--fg-calendar-bar-fg);
+	--fg-timeline-bar-height: 24px;
+	--fg-timeline-weekend-bg: var(--fg-head-bg);
+	--fg-timeline-today: var(--fg-accent);
+	--fg-timeline-arrow: var(--fg-muted-fg);
+
+	/* Board lanes: a cell taller than this scrolls its cards. */
+	--fg-lane-max-height: 480px;
+	--fg-board-gap: 12px;
 
 	/* Data colours (charts, graph): eight fixed slots, assigned in order, never by rank. */
 	--fg-data-1: #257de0;
@@ -99,6 +120,7 @@
 	--fg-head-bg: hsl(222 28% 11%);
 	--fg-row-hover-bg: hsl(222 26% 12%);
 	--fg-row-selected-bg: hsl(217 60% 18%);
+	--fg-row-current-bg: hsl(217 40% 22%);
 	--fg-range-bg: hsl(217 91% 60% / 0.16);
 	--fg-frozen-shadow: 4px 0 6px -4px rgb(0 0 0 / 0.6);
 	--fg-card-bg: hsl(222 28% 12%);
@@ -405,6 +427,63 @@
 
 /* ─── Grid ────────────────────────────────────────────────────────────── */
 
+/*
+ * chrome.height: GridHeight.Auto. Row layouts (data-fits) are as tall as their
+ * rows, up to --fg-max-height; the others take the max height or
+ * --fg-fallback-height. Without a max height the rows scroll with the page
+ * (data-page-scroll): the scroller only scrolls sideways and the header and
+ * footer stick to the page from wrappers outside it.
+ */
+.fg-root[data-height="auto"] {
+	height: auto;
+}
+
+.fg-root[data-height="auto"] > .fg-grid {
+	flex: none;
+	height: var(--fg-max-height, var(--fg-fallback-height));
+}
+
+.fg-root[data-height="auto"] > .fg-grid[data-fits] {
+	height: auto;
+}
+
+.fg-grid[data-fits] > .fg-scroller {
+	max-height: var(--fg-max-height, none);
+}
+
+.fg-grid[data-page-scroll] {
+	flex-direction: column;
+}
+
+.fg-grid[data-page-scroll] > .fg-scroller {
+	flex: none;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior: auto;
+}
+
+.fg-head-wrap,
+.fg-foot-wrap {
+	flex: none;
+	overflow: hidden;
+	z-index: var(--fg-z-head);
+}
+
+.fg-head-wrap[data-sticky] {
+	position: sticky;
+	top: 0;
+}
+
+.fg-foot-wrap {
+	position: sticky;
+	bottom: 0;
+	border-top: 1px solid var(--fg-border);
+}
+
+.fg-foot-wrap > .fg-foot {
+	height: var(--fg-foot-height);
+}
+
 .fg-grid {
 	position: relative;
 	display: flex;
@@ -454,6 +533,10 @@
 	--fg-row-bg: var(--fg-row-hover-bg);
 }
 
+.fg-row[data-current] {
+	--fg-row-bg: var(--fg-row-current-bg);
+}
+
 .fg-row[data-selected] {
 	--fg-row-bg: var(--fg-row-selected-bg);
 }
@@ -473,6 +556,13 @@
 	background: var(--fg-row-bg, var(--fg-bg));
 }
 
+/* Rows and cards a plain click opens (RowOpenTrigger.RowClick). */
+.fg-row[data-openable],
+.fg-row[data-openable] .fg-cell,
+.fg-card[data-openable] {
+	cursor: pointer;
+}
+
 .fg-cell {
 	gap: 6px;
 	padding: 0 var(--fg-cell-padding-x);
@@ -486,6 +576,36 @@
 .fg-gutter {
 	position: sticky;
 	z-index: var(--fg-z-frozen);
+}
+
+/* Pinned columns (property.pin): fixed to an edge, outside the column order. */
+.fg-pin-cell {
+	position: sticky;
+	z-index: var(--fg-z-frozen);
+	justify-content: center;
+	padding: 0;
+	border-right: 0;
+}
+
+.fg-tail {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	margin-left: auto;
+	background: var(--fg-row-bg, var(--fg-bg));
+}
+
+/* With end pins, the trailing column stays in view while the columns scroll. */
+.fg-tail[data-pinned],
+.fg-head-add[data-pinned] {
+	position: sticky;
+	right: 0;
+	z-index: var(--fg-z-frozen);
+	background: var(--fg-row-bg, var(--fg-bg));
+}
+
+.fg-tail .fg-pin-cell {
+	position: static;
 }
 
 .fg-gutter {
@@ -560,6 +680,11 @@
 
 .fg-cell[data-active][data-frozen-last] {
 	box-shadow: inset 0 0 0 2px var(--fg-accent), var(--fg-frozen-shadow);
+}
+
+/* Without cell navigation a click does not pick a cell, so text can be selected and copied. */
+.fg-grid[data-text-select] .fg-body .fg-cell {
+	user-select: text;
 }
 
 .fg-cell[data-editing] {
@@ -740,6 +865,33 @@
 	opacity: 1;
 }
 
+/* chrome.rowNumbers: the number sits where the checkbox appears on hover or selection. */
+.fg-row-number {
+	min-width: 0;
+	margin-right: auto;
+	padding-left: 6px;
+	overflow: hidden;
+	color: var(--fg-muted-fg);
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+}
+
+.fg-gutter:has(.fg-row-check) .fg-row-number {
+	position: absolute;
+	right: 6px;
+	padding: 0;
+	pointer-events: none;
+}
+
+.fg-row:hover .fg-row-number,
+.fg-row[data-selected] .fg-row-number {
+	visibility: hidden;
+}
+
+.fg-gutter:not(:has(.fg-row-check)) .fg-row-number {
+	visibility: visible;
+}
+
 /* ─── Tags ────────────────────────────────────────────────────────────── */
 
 .fg-tags {
@@ -775,7 +927,7 @@
 
 .fg-head {
 	flex: none;
-	height: 36px;
+	height: var(--fg-head-height);
 	border-bottom: 1px solid var(--fg-border);
 	--fg-row-bg: var(--fg-head-bg);
 	background: var(--fg-head-bg);
@@ -811,10 +963,61 @@
 	white-space: nowrap;
 }
 
+/* ViewProperty.iconOnly: the name stays for assistive tech and the tooltip. */
+.fg-head-name[data-icon-only] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.fg-head-rename {
+	flex: 1;
+	min-width: 0;
+	padding: 2px 4px;
+	border: 1px solid var(--fg-accent);
+	border-radius: var(--fg-radius);
+	background: var(--fg-bg);
+	color: inherit;
+	font: inherit;
+}
+
 .fg-head-sort {
 	display: inline-flex;
 	flex: none;
 	color: var(--fg-accent);
+}
+
+/* Sorting headers (HeaderClick.Sort): the column menu sits behind a caret shown on hover and focus. */
+.fg-head-menu {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	margin-left: auto;
+	padding: 2px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+	opacity: 0;
+}
+
+.fg-head-cell:hover .fg-head-menu,
+.fg-head-cell:focus-within .fg-head-menu,
+.fg-head-cell:focus-visible .fg-head-menu {
+	opacity: 1;
+}
+
+.fg-head-menu:hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-head-cell[data-sorts]:focus-visible {
+	outline: 2px solid var(--fg-accent);
+	outline-offset: -2px;
 }
 
 .fg-resize {
@@ -901,9 +1104,59 @@
 	bottom: 0;
 	z-index: var(--fg-z-head);
 	flex: none;
-	height: 36px;
+	height: var(--fg-foot-height);
 	margin-top: auto;
 	border-top: 1px solid var(--fg-border);
+}
+
+/* Filter row (features.filterRow): inputs under the header, sticky with it. */
+.fg-filter-row {
+	flex: none;
+	height: var(--fg-filter-row-height);
+	border-bottom: 1px solid var(--fg-border);
+	--fg-row-bg: var(--fg-head-bg);
+	background: var(--fg-head-bg);
+}
+
+.fg-filter-row[data-sticky] {
+	position: sticky;
+	top: var(--fg-head-height);
+	z-index: var(--fg-z-head);
+}
+
+.fg-filter-cell {
+	padding: var(--fg-filter-inset);
+}
+
+.fg-filter-input {
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	padding: 0 calc(var(--fg-cell-padding-x) / 2);
+	border: 1px solid transparent;
+	border-radius: var(--fg-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	outline: 0;
+}
+
+.fg-filter-input::placeholder {
+	color: var(--fg-muted-fg);
+}
+
+.fg-filter-input:hover {
+	border-color: var(--fg-field-border);
+}
+
+.fg-filter-input:focus {
+	border-color: var(--fg-accent);
+	background: var(--fg-bg);
+	box-shadow: 0 0 0 3px var(--fg-focus-ring);
+}
+
+.fg-filter-input[data-align="right"] {
+	text-align: right;
 }
 
 .fg-foot-cell {
@@ -967,6 +1220,14 @@
 
 .fg-card:hover {
 	border-color: var(--fg-field-hover-border);
+}
+
+.fg-card[data-current] {
+	background: var(--fg-row-current-bg);
+}
+
+.fg-list-row.fg-card[data-current] {
+	--fg-row-bg: var(--fg-row-current-bg);
 }
 
 .fg-card[data-selected] {
@@ -1171,6 +1432,12 @@
 	box-shadow: none;
 }
 
+/* Host drawing of a row or card (views.list.render, views.cards.render). */
+.fg-card-content {
+	flex: 1;
+	min-width: 0;
+}
+
 .fg-list-row .fg-card-title {
 	flex: 0 1 auto;
 	min-width: 96px;
@@ -1269,6 +1536,160 @@
 
 .fg-board-column[data-drop-target] {
 	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+}
+
+/* ─── Board lanes (GroupByState.laneKey) ──────────────────────────────── */
+
+.fg-board-scroller[data-lanes] {
+	overflow-y: auto;
+}
+
+.fg-board-scroller[data-lanes] .fg-board-canvas {
+	height: auto;
+}
+
+.fg-board-heads {
+	position: sticky;
+	top: 0;
+	z-index: var(--fg-z-frozen);
+	display: flex;
+	gap: var(--fg-board-gap);
+	background: var(--fg-bg);
+}
+
+.fg-board-heads .fg-board-head {
+	flex: none;
+}
+
+.fg-board-lanes {
+	position: relative;
+}
+
+.fg-board-lane {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	border-top: 1px solid var(--fg-border);
+}
+
+.fg-board-lane-head {
+	position: sticky;
+	left: 0;
+	display: flex;
+	align-items: center;
+	width: max-content;
+	height: 40px;
+	padding: 0 var(--fg-board-gap);
+}
+
+.fg-board-lane-head .fg-group-toggle {
+	position: static;
+}
+
+.fg-board-lane-cells {
+	display: flex;
+	gap: var(--fg-board-gap);
+	align-items: flex-start;
+	padding-bottom: var(--fg-board-gap);
+}
+
+.fg-board-column[data-board-lane] {
+	position: relative;
+	top: auto;
+	bottom: auto;
+	flex: none;
+	min-height: 48px;
+}
+
+.fg-board-column[data-board-lane] .fg-board-body {
+	flex: none;
+	max-height: var(--fg-lane-max-height);
+	padding-top: 8px;
+}
+
+/* chrome.getRecordIcon: before the title of a record. */
+.fg-record-icon {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	min-width: 1.25em;
+	line-height: 1;
+}
+
+.fg-record-icon img {
+	width: 1.25em;
+	height: 1.25em;
+	object-fit: contain;
+}
+
+/* CardState.aspect: covers of a shape rather than a height. */
+.fg-gallery[data-aspect] .fg-card-cover {
+	height: auto;
+}
+
+.fg-gallery[data-aspect="square"] .fg-card-cover {
+	aspect-ratio: 1;
+}
+
+.fg-gallery[data-aspect="landscape"] .fg-card-cover {
+	aspect-ratio: 16 / 9;
+}
+
+.fg-gallery[data-aspect="portrait"] .fg-card-cover {
+	aspect-ratio: 3 / 4;
+}
+
+/* Rows open in place (views.expansion): indent per level, disclosure in the last slot. */
+.fg-tree {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	width: calc(var(--fg-indent) * (var(--fg-depth) + 1));
+}
+
+.fg-disclosure {
+	display: grid;
+	place-items: center;
+	width: var(--fg-indent);
+	height: var(--fg-indent);
+	padding: 0;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: none;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+}
+
+.fg-disclosure:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-body > .fg-row.fg-detail {
+	display: block;
+	background: var(--fg-group-bg);
+}
+
+.fg-detail-body {
+	position: sticky;
+	left: 0;
+	max-width: 100%;
+	padding: 12px var(--fg-cell-padding-x);
+	overflow: hidden;
+}
+
+/* Native drops (lifecycle.onRecordDrop / onExternalDrop): the record, group or view they would land on. */
+.fg-row[data-drop-target],
+.fg-card[data-drop-target],
+.fg-board-head[data-drop-target] {
+	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+	--fg-row-bg: var(--fg-row-selected-bg);
+}
+
+.fg-grid[data-drop-target] {
+	box-shadow: inset 0 0 0 2px var(--fg-accent);
 }
 
 .fg-board-head {
@@ -2218,4 +2639,539 @@
 	.fg-menu * {
 		transition: none !important;
 	}
+}
+
+/* ─── Calendar (ViewKind.Calendar) ─────────────────────────────────────── */
+
+.fg-calendar {
+	display: flex;
+	flex-direction: column;
+}
+
+.fg-calendar-head {
+	display: flex;
+	flex: none;
+	gap: 12px;
+	align-items: center;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-calendar-nav {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+}
+
+.fg-calendar-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.fg-calendar-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	overflow: auto;
+}
+
+.fg-calendar-month,
+.fg-calendar-days {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.fg-calendar-weekdays {
+	position: sticky;
+	top: 0;
+	z-index: var(--fg-z-frozen);
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	border-bottom: 1px solid var(--fg-border);
+	background: var(--fg-bg);
+}
+
+.fg-calendar-weekday {
+	display: flex;
+	gap: 6px;
+	align-items: baseline;
+	padding: 6px 8px;
+	color: var(--fg-muted-fg);
+	font-size: 12px;
+}
+
+.fg-calendar-weekday-date {
+	color: var(--fg-fg);
+	font-weight: 600;
+}
+
+.fg-calendar-row {
+	position: relative;
+	display: grid;
+	flex: 1;
+	grid-template-columns: repeat(var(--fg-calendar-columns), minmax(0, 1fr));
+	min-height: calc(
+		var(--fg-calendar-day-head) +
+		var(--fg-calendar-bars) *
+		var(--fg-calendar-bar-height) +
+		var(--fg-calendar-more-height) +
+		4px
+	);
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-calendar-day {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	border-right: 1px solid var(--fg-border);
+}
+
+.fg-calendar-day:last-child {
+	border-right: 0;
+}
+
+.fg-calendar-day[data-outside] {
+	background: var(--fg-calendar-outside-bg);
+	color: var(--fg-muted-fg);
+}
+
+.fg-calendar-day[data-drop-target] {
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-calendar-day-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	height: var(--fg-calendar-day-head);
+	padding: 0 4px 0 8px;
+	font-size: 12px;
+}
+
+.fg-calendar-weekday[data-today] .fg-calendar-weekday-date,
+.fg-calendar-day[data-today] .fg-calendar-date {
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--fg-accent);
+	color: var(--fg-accent-fg);
+	font-weight: 600;
+}
+
+.fg-calendar-add {
+	display: inline-flex;
+	padding: 2px;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: none;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+	opacity: 0;
+}
+
+.fg-calendar-day:hover .fg-calendar-add,
+.fg-calendar-add:focus-visible {
+	opacity: 1;
+}
+
+.fg-calendar-add:hover {
+	background: var(--fg-row-hover-bg);
+}
+
+.fg-calendar-more {
+	align-self: flex-start;
+	height: var(--fg-calendar-more-height);
+	margin: auto 4px 2px;
+	padding: 0 4px;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: none;
+	color: var(--fg-muted-fg);
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.fg-calendar-more:hover {
+	background: var(--fg-row-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-calendar-bars {
+	position: absolute;
+	top: var(--fg-calendar-day-head);
+	right: 0;
+	left: 0;
+	pointer-events: none;
+}
+
+.fg-calendar-bar {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	padding: 0 6px;
+	overflow: hidden;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: var(--fg-calendar-bar-bg);
+	color: var(--fg-calendar-bar-fg);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.fg-calendar-bar[data-clipped-start] {
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+.fg-calendar-bar[data-clipped-end] {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.fg-calendar-bar[data-selected],
+.fg-calendar-bar[aria-current] {
+	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+}
+
+.fg-calendar-bar[data-dragging] {
+	opacity: 0.7;
+	cursor: grabbing;
+}
+
+.fg-calendar[data-dragging] {
+	user-select: none;
+}
+
+.fg-calendar-bar:focus-visible,
+.fg-calendar-agenda-item:focus-visible,
+.fg-calendar-mini-day:focus-visible {
+	outline: 2px solid var(--fg-accent);
+	outline-offset: 1px;
+}
+
+.fg-calendar-year {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+	gap: 24px;
+	padding: 16px;
+}
+
+.fg-calendar-mini-title {
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.fg-calendar-mini-days {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: 2px;
+}
+
+.fg-calendar-mini-day {
+	aspect-ratio: 1;
+	padding: 0;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.fg-calendar-mini-day:hover {
+	background: var(--fg-row-hover-bg);
+}
+
+.fg-calendar-mini-day[data-outside] {
+	visibility: hidden;
+}
+
+.fg-calendar-mini-day[data-count] {
+	background: color-mix(in srgb, var(--fg-accent) calc(var(--fg-calendar-density, 18) * 1%), transparent);
+}
+
+.fg-calendar-mini-day[data-count="2"] {
+	--fg-calendar-density: 32;
+}
+
+.fg-calendar-mini-day[data-count="3"] {
+	--fg-calendar-density: 48;
+}
+
+.fg-calendar-mini-day[data-count="4"] {
+	--fg-calendar-density: 64;
+}
+
+.fg-calendar-mini-day[data-today] {
+	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
+	font-weight: 600;
+}
+
+.fg-calendar-agenda {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+
+.fg-calendar-agenda-day,
+.fg-calendar-agenda-item {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+}
+
+.fg-calendar-agenda-day {
+	padding: 12px 16px 6px;
+	color: var(--fg-muted-fg);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.fg-calendar-agenda-day[data-today] {
+	color: var(--fg-accent);
+}
+
+.fg-calendar-agenda-item {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	min-height: var(--fg-calendar-row-height);
+	padding: 0 16px;
+	border: 0;
+	border-bottom: 1px solid var(--fg-border);
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.fg-calendar-agenda-item:hover,
+.fg-calendar-agenda-item[data-selected] {
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-calendar-time {
+	flex: none;
+	width: 72px;
+	color: var(--fg-muted-fg);
+	font-variant-numeric: tabular-nums;
+}
+
+/* ── Timeline ─────────────────────────────────────────────────────────── */
+
+.fg-timeline {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.fg-timeline-scroll {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.fg-timeline-scroll[data-dragging] {
+	cursor: grabbing;
+	user-select: none;
+}
+
+.fg-timeline-canvas {
+	position: relative;
+}
+
+.fg-timeline-axis {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	border-bottom: 1px solid var(--fg-border);
+	background: var(--fg-head-bg);
+	color: var(--fg-head-fg);
+	font-size: 12px;
+}
+
+.fg-timeline-corner {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	width: var(--fg-timeline-label-width);
+	height: 100%;
+	border-right: 1px solid var(--fg-border);
+	background: var(--fg-head-bg);
+}
+
+.fg-timeline-unit {
+	position: absolute;
+	top: 0;
+	display: flex;
+	align-items: center;
+	height: 100%;
+	padding: 0 6px;
+	overflow: hidden;
+	border-left: 1px solid var(--fg-border);
+	white-space: nowrap;
+}
+
+.fg-timeline-unit[data-current] {
+	color: var(--fg-timeline-today);
+	font-weight: 600;
+}
+
+.fg-timeline-weekends {
+	position: absolute;
+	background-image: linear-gradient(
+		to right,
+		var(--fg-timeline-weekend-bg) 0 calc(var(--fg-timeline-day) * 2),
+		transparent calc(var(--fg-timeline-day) * 2)
+	);
+	background-size: calc(var(--fg-timeline-day) * 7) 100%;
+	background-repeat: repeat-x;
+	pointer-events: none;
+}
+
+.fg-timeline-gridline {
+	position: absolute;
+	width: 0;
+	border-left: 1px solid var(--fg-border);
+	pointer-events: none;
+}
+
+.fg-timeline-today {
+	position: absolute;
+	z-index: 1;
+	width: 0;
+	border-left: 2px solid var(--fg-timeline-today);
+	pointer-events: none;
+}
+
+.fg-timeline-row {
+	position: absolute;
+	left: 0;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-timeline-row:hover,
+.fg-timeline-row[data-selected] {
+	background: var(--fg-row-hover-bg);
+}
+
+.fg-timeline-row[data-selected] .fg-timeline-label {
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-timeline-label {
+	position: sticky;
+	left: 0;
+	z-index: 2;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	width: var(--fg-timeline-label-width);
+	height: 100%;
+	padding: 0 12px;
+	overflow: hidden;
+	border: 0;
+	border-right: 1px solid var(--fg-border);
+	background: var(--fg-bg);
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.fg-timeline-label[aria-current] {
+	color: var(--fg-accent);
+}
+
+.fg-timeline-section .fg-timeline-label {
+	background: var(--fg-head-bg);
+	font-weight: 600;
+	cursor: default;
+}
+
+.fg-timeline-section {
+	background: var(--fg-head-bg);
+}
+
+.fg-timeline-bar {
+	position: absolute;
+	top: calc((var(--fg-timeline-row-height) - var(--fg-timeline-bar-height)) / 2);
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	height: var(--fg-timeline-bar-height);
+	padding: 0 8px;
+	overflow: hidden;
+	border-radius: var(--fg-radius);
+	background: var(--fg-timeline-bar-bg);
+	color: var(--fg-timeline-bar-fg);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: grab;
+	touch-action: none;
+}
+
+.fg-timeline-bar[data-dragging] {
+	box-shadow: 0 0 0 2px var(--fg-accent);
+	cursor: grabbing;
+}
+
+.fg-timeline-handle {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.fg-timeline-handle[data-edge="start"] {
+	left: 0;
+}
+
+.fg-timeline-handle[data-edge="end"] {
+	right: 0;
+}
+
+.fg-timeline-bar:hover .fg-timeline-handle {
+	background: var(--fg-accent);
+	opacity: 0.4;
+}
+
+.fg-timeline-arrows {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	overflow: visible;
+	pointer-events: none;
+}
+
+.fg-timeline-arrows path {
+	fill: none;
+	stroke: var(--fg-timeline-arrow);
+	stroke-width: 1.25;
+}
+
+.fg-timeline-arrows marker path {
+	fill: var(--fg-timeline-arrow);
+	stroke: none;
 }

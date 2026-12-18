@@ -3,19 +3,21 @@
  * through `.fg-*` classes so that menus match the grid's theme tokens.
  */
 
-import { CaretDown, MagnifyingGlass } from '@phosphor-icons/react';
 import { type ReactNode, type Ref, type SelectHTMLAttributes, useEffect, useRef } from 'react';
+import { Glyph, type IconSet } from '../runtime/icons';
+import { GridIcon } from '../types/enums';
 
 /** Native `<select>` with the platform arrow replaced by our own caret. */
 export function Select({
 	className,
 	children,
+	icons,
 	...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { children: ReactNode }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { children: ReactNode; icons: IconSet }) {
 	return (
 		<span className={className ? `fg-select ${className}` : 'fg-select'}>
 			<select {...props}>{children}</select>
-			<CaretDown size={10} weight="bold" aria-hidden="true" />
+			<Glyph icons={icons} name={GridIcon.Dropdown} size={10} weight="bold" aria-hidden="true" />
 		</span>
 	);
 }
@@ -81,7 +83,9 @@ export function MenuSearch({
 	placeholder,
 	label,
 	onChange,
+	icons,
 }: {
+	icons: IconSet;
 	inputRef?: Ref<HTMLInputElement>;
 	value: string;
 	placeholder: string;
@@ -90,7 +94,7 @@ export function MenuSearch({
 }) {
 	return (
 		<div className="fg-menu-search">
-			<MagnifyingGlass size={14} aria-hidden="true" />
+			<Glyph icons={icons} name={GridIcon.Search} size={14} aria-hidden="true" />
 			<input
 				ref={inputRef}
 				value={value}

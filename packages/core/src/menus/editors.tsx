@@ -4,24 +4,34 @@
  * opened from, so it always shows current state.
  */
 
-import { Check, Copy, Plus, Trash, X } from '@phosphor-icons/react';
 import { Horizontal, type MenuCtx, Vertical } from '@react-fancy-menus/core';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { cardCover } from '../engine/cards';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from '../engine/chart';
+import { isOffered } from '../engine/columns';
 import { conditionNeedsValue, conditionsFor, flattenRules, isFilterGroup } from '../engine/filter';
 import { graphColorProperties, graphLinkProperties } from '../engine/graph';
+import { canLane } from '../engine/group';
+import { timelineColorProperties, timelineDependencyProperties } from '../engine/timeline';
 import { resolveOptions, toIdList, toTime } from '../engine/values';
 import {
 	appendFilterNode,
+	calendarProperties,
 	coverProperties,
+	normalizeCalendar,
 	normalizeChart,
 	normalizeGraph,
+	normalizeTimeline,
 	uid,
 	updateFilterNode,
 } from '../engine/view';
 import { Tag } from '../runtime/cells/display';
+import { Glyph, type IconSet, KIND_ICONS } from '../runtime/icons';
+import { storeOf } from '../runtime/store';
 import {
 	type AggregateKind,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	ChartSort,
@@ -30,13 +40,25 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
+	GridIcon,
 	GridMenu,
 	PropertyKind,
 	SortDirection,
 	ViewKind,
 } from '../types/enums';
 import type { FileItem, PropertySpec, ReferenceItem, SelectOption } from '../types/property';
-import type { ChartState, FilterGroup, FilterNode, FilterRule, GraphState, SortRule, ViewState } from '../types/view';
+import type {
+	CalendarState,
+	ChartState,
+	FilterGroup,
+	FilterNode,
+	FilterRule,
+	GraphState,
+	SortRule,
+	TimelineState,
+	ViewState,
+} from '../types/view';
 import { MenuSearch, Segmented, Select, Switch, useAutoFocus } from './controls';
 import { type GridMenuData, customMenu, useMenuGrid } from './shared';
 
@@ -48,7 +70,9 @@ function Option({
 	onClick,
 	onHover,
 	children,
+	icons,
 }: {
+	icons: IconSet;
 	active?: boolean;
 	checked?: boolean;
 	onClick: () => void;
@@ -66,7 +90,7 @@ function Option({
 			onClick={onClick}
 		>
 			<span className="fg-menu-option-body">{children}</span>
-			{checked ? <Check size={14} weight="bold" /> : null}
+			{checked ? <Glyph icons={icons} name={GridIcon.Check} size={14} weight="bold" /> : null}
 		</div>
 	);
 }
@@ -147,6 +171,7 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 	return (
 		<div className="fg-menu" onKeyDown={keys.onKeyDown}>
 			<MenuSearch
+				icons={store.config.icons}
 				inputRef={inputRef}
 				value={query}
 				placeholder={grid.t('placeholderSearch')}
@@ -159,6 +184,7 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 			<div className="fg-menu-list" role="listbox" aria-multiselectable={multi || undefined}>
 				{shown.map((option, i) => (
 					<Option
+						icons={store.config.icons}
 						key={option.id}
 						active={keys.active === i}
 						checked={selected.includes(option.id)}
@@ -170,11 +196,12 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 				))}
 				{canCreate ? (
 					<Option
+						icons={store.config.icons}
 						active={keys.active === shown.length}
 						onHover={() => keys.setActive(shown.length)}
 						onClick={() => void add()}
 					>
-						<Plus size={14} />
+						<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 						{grid.t('addOption', { name: query.trim() })}
 					</Option>
 				) : null}
@@ -226,6 +253,7 @@ function CellReferenceBody({ data }: { data: CellData }) {
 	return (
 		<div className="fg-menu" onKeyDown={keys.onKeyDown}>
 			<MenuSearch
+				icons={store.config.icons}
 				inputRef={inputRef}
 				value={query}
 				placeholder={grid.t('placeholderSearch')}
@@ -235,6 +263,7 @@ function CellReferenceBody({ data }: { data: CellData }) {
 			<div className="fg-menu-list" role="listbox" aria-multiselectable="true" aria-busy={loading || undefined}>
 				{items.map((item, i) => (
 					<Option
+						icons={store.config.icons}
 						key={item.id}
 						active={keys.active === i}
 						checked={selected.includes(item.id)}
@@ -310,7 +339,7 @@ function CellFileBody({ data }: { data: CellData }) {
 								)
 							}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				))}
@@ -333,7 +362,7 @@ function CellFileBody({ data }: { data: CellData }) {
 							disabled={busy}
 							onClick={() => inputRef.current?.click()}
 						>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t(busy ? 'loading' : 'uploadFile')}
 						</button>
 					</div>
@@ -345,7 +374,91 @@ function CellFileBody({ data }: { data: CellData }) {
 
 // ── Filter ──────────────────────────────────────────────────────────────
 
-const QUICK_WITH_DAYS = [DateQuickOption.DaysAgo, DateQuickOption.DaysFromNow];
+const QUICK_WITH_DAYS = [
+	DateQuickOption.DaysAgo,
+	DateQuickOption.DaysFromNow,
+	DateQuickOption.LastNDays,
+	DateQuickOption.NextNDays,
+];
+
+/** The select value for a rule compared with a fixed value. */
+const FIXED = 'value';
+
+/** What a rule can compare with besides a fixed value (`features.filtering.refs`). */
+function refSources(rule: FilterRule, property: PropertySpec, grid: GridMenuData['grid']) {
+	const props = grid.config.properties.filter(
+		(p: PropertySpec) => p.key !== rule.key && p.kind === property.kind && isOffered(p)
+	);
+	const context = Object.keys(grid.config.filterContext ?? {});
+	const kinds: FilterRefKind[] = [];
+	if (props.length) kinds.push(FilterRefKind.Property);
+	if (property.kind === PropertyKind.Date) kinds.push(FilterRefKind.Now);
+	if (context.length) kinds.push(FilterRefKind.Context);
+	return { kinds, props, context };
+}
+
+/** "Compare with": a fixed value, another property, now, or a context value. */
+function RuleSource({
+	rule,
+	property,
+	grid,
+	onChange,
+}: {
+	rule: FilterRule;
+	property: PropertySpec;
+	grid: GridMenuData['grid'];
+	onChange: (patch: Partial<FilterRule>) => void;
+}) {
+	const { kinds, props, context } = refSources(rule, property, grid);
+	if (!kinds.length && !rule.ref) return null;
+	const ref = rule.ref;
+	const firstKey = (kind: FilterRefKind) =>
+		kind === FilterRefKind.Property ? props[0]?.key : kind === FilterRefKind.Context ? context[0] : undefined;
+	const keys =
+		ref?.kind === FilterRefKind.Property
+			? props.map((p: PropertySpec) => p.key)
+			: ref?.kind === FilterRefKind.Context
+				? context
+				: [];
+	return (
+		<>
+			<Select
+				icons={grid.config.icons}
+				value={ref?.kind ?? FIXED}
+				aria-label={grid.t('filterRefSource')}
+				onChange={(e) => {
+					const kind = e.target.value === FIXED ? undefined : (e.target.value as FilterRefKind);
+					onChange({
+						ref: kind ? { kind, key: firstKey(kind) } : undefined,
+						value: undefined,
+						quickOption: undefined,
+					});
+				}}
+			>
+				<option value={FIXED}>{grid.t('filterRefValue')}</option>
+				{kinds.map((kind) => (
+					<option key={kind} value={kind}>
+						{grid.t(`filterRef.${kind}`)}
+					</option>
+				))}
+			</Select>
+			{keys.length ? (
+				<Select
+					icons={grid.config.icons}
+					value={ref?.key ?? ''}
+					aria-label={grid.t(`filterRef.${ref!.kind}`)}
+					onChange={(e) => onChange({ ref: { kind: ref!.kind, key: e.target.value } })}
+				>
+					{keys.map((key) => (
+						<option key={key} value={key}>
+							{ref!.kind === FilterRefKind.Property ? grid.getProperty(key)?.name : key}
+						</option>
+					))}
+				</Select>
+			) : null}
+		</>
+	);
+}
 
 function toDateInput(value: any): string {
 	const t = toTime(value);
@@ -367,11 +480,37 @@ function RuleValue({
 	onChange: (patch: Partial<FilterRule>) => void;
 }) {
 	if (!conditionNeedsValue(rule.condition)) return null;
+	const source = storeOf(grid).features.filtering.refs ? (
+		<RuleSource rule={rule} property={property} grid={grid} onChange={onChange} />
+	) : null;
+	if (rule.ref) return source;
+	const value = <FixedValue rule={rule} property={property} grid={grid} onChange={onChange} />;
+	return source ? (
+		<>
+			{source}
+			{value}
+		</>
+	) : (
+		value
+	);
+}
 
+function FixedValue({
+	rule,
+	property,
+	grid,
+	onChange,
+}: {
+	rule: FilterRule;
+	property: PropertySpec;
+	grid: GridMenuData['grid'];
+	onChange: (patch: Partial<FilterRule>) => void;
+}) {
 	switch (property.kind) {
 		case PropertyKind.Checkbox:
 			return (
 				<Select
+					icons={grid.config.icons}
 					value={rule.value === true ? '1' : '0'}
 					aria-label={grid.t('value')}
 					onChange={(e) => onChange({ value: e.target.value === '1' })}
@@ -386,6 +525,7 @@ function RuleValue({
 			return (
 				<>
 					<Select
+						icons={grid.config.icons}
 						value={quick}
 						aria-label={grid.t('value')}
 						onChange={(e) => onChange({ quickOption: e.target.value as DateQuickOption, value: undefined })}
@@ -504,7 +644,7 @@ function RuleEditor({
 	onChange: (next: FilterRule) => void;
 	onRemove?: () => void;
 }) {
-	const properties = grid.properties.filter((p) => !p.hidden && filterableConditions(p).length);
+	const properties = grid.properties.filter((p) => isOffered(p) && filterableConditions(p).length);
 	const property = grid.getProperty(rule.key);
 	if (!property) return null;
 	const conditions = filterableConditions(property);
@@ -513,6 +653,7 @@ function RuleEditor({
 		<div className="fg-rule" data-prefixed={prefix !== undefined || undefined}>
 			{prefix !== undefined ? <div className="fg-rule-prefix">{prefix}</div> : null}
 			<Select
+				icons={grid.config.icons}
 				value={rule.key}
 				aria-label={grid.t('properties')}
 				onChange={(e) => {
@@ -527,6 +668,7 @@ function RuleEditor({
 				))}
 			</Select>
 			<Select
+				icons={grid.config.icons}
 				value={rule.condition}
 				aria-label={grid.t('filter')}
 				onChange={(e) => onChange({ ...rule, condition: e.target.value as FilterCondition })}
@@ -539,7 +681,7 @@ function RuleEditor({
 			</Select>
 			{onRemove ? (
 				<button type="button" className="fg-menu-remove" aria-label={grid.t('delete')} onClick={onRemove}>
-					<X size={12} />
+					<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 				</button>
 			) : null}
 			<div className="fg-rule-value">
@@ -555,7 +697,7 @@ function RuleEditor({
 }
 
 function newRule(grid: GridMenuData['grid']): FilterRule | null {
-	const property = grid.properties.find((p) => !p.hidden && filterableConditions(p).length);
+	const property = grid.properties.find((p) => isOffered(p) && filterableConditions(p).length);
 	return property ? { id: uid('rule'), key: property.key, condition: filterableConditions(property)[0]! } : null;
 }
 
@@ -586,6 +728,7 @@ function FilterGroupEditor({
 		if (index > 1) return operatorLabel;
 		return (
 			<Select
+				icons={grid.config.icons}
 				value={group.operator}
 				aria-label={grid.t('where')}
 				onChange={(e) => setOperator(e.target.value as FilterOperator)}
@@ -619,7 +762,7 @@ function FilterGroupEditor({
 									className="fg-menu-action"
 									onClick={() => add(node.id, newRule(grid))}
 								>
-									<Plus size={14} />
+									<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 									{grid.t('addFilter')}
 								</button>
 								{canNest && depth + 1 < MAX_NESTING ? (
@@ -628,7 +771,7 @@ function FilterGroupEditor({
 										className="fg-menu-action"
 										onClick={() => add(node.id, newGroup(grid))}
 									>
-										<Plus size={14} />
+										<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 										{grid.t('addFilterGroup')}
 									</button>
 								) : null}
@@ -640,7 +783,7 @@ function FilterGroupEditor({
 							aria-label={grid.t('delete')}
 							onClick={() => patch(node.id, () => null)}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				) : (
@@ -682,12 +825,12 @@ function FilterBody({ data }: { data: GridMenuData }) {
 			<div className="fg-menu-section" data-footer="">
 				<span className="fg-menu-actions">
 					<button type="button" className="fg-menu-action" onClick={() => add(newRule(grid))}>
-						<Plus size={14} />
+						<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 						{grid.t('addFilter')}
 					</button>
 					{canNest ? (
 						<button type="button" className="fg-menu-action" onClick={() => add(newGroup(grid))}>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t('addFilterGroup')}
 						</button>
 					) : null}
@@ -740,7 +883,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 	const store = useMenuGrid(data.grid);
 	const grid = data.grid;
 	const sorts = grid.view.sorts;
-	const sortable = grid.properties.filter((p) => !p.hidden && p.sort !== false);
+	const sortable = grid.properties.filter((p) => isOffered(p) && p.sort !== false);
 	const unused = sortable.filter((p) => !sorts.some((s) => s.key === p.key));
 	const setRule = (next: SortRule) => grid.setSorts(sorts.map((s) => (s.id === next.id ? next : s)));
 	const canAdd = unused.length > 0 && (store.features.sorting.multi || sorts.length === 0);
@@ -751,6 +894,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 				{sorts.map((rule) => (
 					<div key={rule.id} className="fg-rule" data-sort="">
 						<Select
+							icons={store.config.icons}
 							value={rule.key}
 							aria-label={grid.t('sort')}
 							onChange={(e) => setRule({ ...rule, key: e.target.value })}
@@ -778,7 +922,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 							aria-label={grid.t('delete')}
 							onClick={() => grid.setSorts(sorts.filter((s) => s.id !== rule.id))}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				))}
@@ -802,7 +946,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 								])
 							}
 						>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t('addSort')}
 						</button>
 					) : (
@@ -836,7 +980,9 @@ function SelectRow({
 	value,
 	options,
 	onChange,
+	icons,
 }: {
+	icons: IconSet;
 	label: string;
 	value: string;
 	options: Array<{ value: string; label: ReactNode }>;
@@ -845,7 +991,7 @@ function SelectRow({
 	return (
 		<div className="fg-menu-row">
 			<span>{label}</span>
-			<Select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+			<Select icons={icons} value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>
 						{option.label}
@@ -882,6 +1028,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 		<>
 			<div className="fg-menu-section">
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartType')}
 					value={chart.kind}
 					options={kinds.map((kind) => ({
@@ -891,6 +1038,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					onChange={(kind) => set({ kind: kind as ChartKind })}
 				/>
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartCategory')}
 					value={chart.xKey ?? ''}
 					options={named(categories)}
@@ -900,6 +1048,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				/>
 				{x?.kind === PropertyKind.Date ? (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartBucket')}
 						value={chart.dateBucket}
 						options={Object.values(DateBucket).map((b) => ({ value: b, label: grid.t(`dateBucket.${b}`) }))}
@@ -907,6 +1056,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					/>
 				) : null}
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartValue')}
 					value={chart.yKey ?? ''}
 					options={[{ value: '', label: grid.t('chartCount') }, ...named(values)]}
@@ -914,6 +1064,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				/>
 				{chart.yKey ? (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartAggregate')}
 						value={chart.aggregate}
 						options={CHART_AGGREGATES.map((a) => ({ value: a, label: grid.t(`aggregate.${a}`) }))}
@@ -922,6 +1073,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				) : null}
 				{pie ? null : (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartSeries')}
 						value={chart.seriesKey ?? ''}
 						options={[
@@ -932,6 +1084,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					/>
 				)}
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartSort')}
 					value={chart.sort}
 					options={Object.values(ChartSort).map((sort) => ({
@@ -971,6 +1124,130 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 	);
 }
 
+function CalendarSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
+	const store = storeOf(grid);
+	const calendar = view.calendar ?? normalizeCalendar(undefined, grid.properties);
+	const set = (patch: Partial<CalendarState>) =>
+		grid.updateView({ calendar: normalizeCalendar({ ...calendar, ...patch }, grid.properties) }, view.id);
+	const dates = calendarProperties(grid.properties);
+	// Unset: the date property's own week start, as the calendar itself uses it.
+	const weekStartOf = (key: string | undefined) =>
+		(dates.find((p) => p.key === key) as { weekStart?: number } | undefined)?.weekStart ?? 1;
+	const sunday = new Date(2024, 0, 7);
+	const weekdays = Array.from({ length: 7 }, (_, i) => ({
+		value: String(i),
+		label: new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + i).toLocaleDateString(
+			store.calendarLocale,
+			{ weekday: 'long' }
+		),
+	}));
+	return (
+		<div className="fg-menu-section">
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarDate')}
+				value={calendar.dateKey ?? ''}
+				options={dates.map((p) => ({ value: p.key, label: p.name }))}
+				onChange={(dateKey) => set({ dateKey })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarEnd')}
+				value={calendar.endKey ?? ''}
+				options={[
+					{ value: '', label: grid.t('calendarNoEnd') },
+					...dates.filter((p) => p.key !== calendar.dateKey).map((p) => ({ value: p.key, label: p.name })),
+				]}
+				onChange={(endKey) => set({ endKey: endKey || undefined })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('calendarWeekStart')}
+				value={String(calendar.weekStart ?? weekStartOf(calendar.dateKey))}
+				options={weekdays}
+				onChange={(day) => set({ weekStart: Number(day) })}
+			/>
+		</div>
+	);
+}
+
+function TimelineSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
+	const store = storeOf(grid);
+	const timeline = view.timeline ?? normalizeTimeline(undefined, grid.properties);
+	const set = (patch: Partial<TimelineState>) =>
+		grid.updateView({ timeline: normalizeTimeline({ ...timeline, ...patch }, grid.properties) }, view.id);
+	const dates = calendarProperties(grid.properties);
+	const { grouping } = store.features;
+	const lanes =
+		grouping.enabled && grouping.lanes
+			? grid.properties.filter((p) => isOffered(p) && canLane(p, grouping.allowedKinds))
+			: [];
+	const colors = timelineColorProperties(grid.properties);
+	const dependencies = timelineDependencyProperties(grid.properties);
+	const choices = (list: PropertySpec[], none: string) => [
+		{ value: '', label: none },
+		...list.map((p) => ({ value: p.key, label: String(p.name) })),
+	];
+	return (
+		<div className="fg-menu-section">
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('timelineStart')}
+				value={timeline.startKey ?? ''}
+				options={dates.map((p) => ({ value: p.key, label: String(p.name) }))}
+				onChange={(startKey) => set({ startKey })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('timelineEnd')}
+				value={timeline.endKey ?? ''}
+				options={choices(
+					dates.filter((p) => p.key !== timeline.startKey),
+					grid.t('timelineNoEnd')
+				)}
+				onChange={(endKey) => set({ endKey: endKey || undefined })}
+			/>
+			{lanes.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineLanes')}
+					value={timeline.laneKey ?? ''}
+					options={choices(lanes, grid.t('timelineNoLanes'))}
+					onChange={(laneKey) => set({ laneKey: laneKey || undefined })}
+				/>
+			) : null}
+			{colors.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineColor')}
+					value={timeline.colorKey ?? ''}
+					options={choices(colors, grid.t('timelineColorNone'))}
+					onChange={(colorKey) => set({ colorKey: colorKey || undefined })}
+				/>
+			) : null}
+			{dependencies.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineDependencies')}
+					value={timeline.dependencyKey ?? ''}
+					options={choices(dependencies, grid.t('timelineDependenciesNone'))}
+					onChange={(dependencyKey) => set({ dependencyKey: dependencyKey || undefined })}
+				/>
+			) : null}
+			<SwitchRow
+				label={grid.t('timelineShowToday')}
+				checked={timeline.showToday}
+				onChange={(showToday) => set({ showToday })}
+			/>
+			<SwitchRow
+				label={grid.t('timelineShowWeekends')}
+				checked={timeline.showWeekends}
+				onChange={(showWeekends) => set({ showWeekends })}
+			/>
+		</div>
+	);
+}
+
 function GraphSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
 	const graph = view.graph ?? normalizeGraph(undefined, grid.properties);
 	const set = (patch: Partial<GraphState>) => grid.updateView({ graph: { ...graph, ...patch } }, view.id);
@@ -996,6 +1273,7 @@ function GraphSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 			))}
 			{colors.length ? (
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('graphColor')}
 					value={graph.colorKey ?? ''}
 					options={[
@@ -1030,10 +1308,24 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 	const kinds = grid.viewKinds;
 	const isGrid = view.kind === ViewKind.Grid;
 	const hasCards = view.kind === ViewKind.Board || view.kind === ViewKind.Gallery;
-	const covers = view.kind === ViewKind.Gallery ? coverProperties(grid.properties) : [];
+	const gallery = view.kind === ViewKind.Gallery;
+	const covers = gallery ? coverProperties(grid.properties) : [];
 	const card = view.card ?? { size: CardSize.Medium };
-	const kindLabel = (kind: ViewKind) =>
-		(kind === ViewKind.Custom && grid.config.views?.custom?.label) || grid.t(`viewKind.${kind}`);
+	const cardsConfig = store.config.views?.cards;
+	const computedCover = gallery && !!cardsConfig?.getCover;
+	const cover = cardCover(card, computedCover);
+	/** The picker's value: a property key, or the cover kind for the others. */
+	const coverChoice = cover.kind === CardCover.Property ? cover.key! : cover.kind;
+	// One choice per layout, and one per host layout of `views.custom`: "custom:<id>".
+	const choices = kinds.flatMap((kind) =>
+		kind === ViewKind.Custom
+			? store.customViews.map((c) => ({
+					value: `${kind}:${c.id}`,
+					label: c.config.label || grid.t(`viewKind.${kind}`),
+				}))
+			: [{ value: kind as string, label: grid.t(`viewKind.${kind}`) }]
+	);
+	const chosen = view.kind === ViewKind.Custom ? `${view.kind}:${store.customViewOf(view)?.id}` : view.kind;
 	const showRowHeight = isGrid && features.rowHeight.enabled;
 	const showWrap = isGrid && features.wrap;
 
@@ -1057,22 +1349,27 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 					</label>
 				</div>
 			) : null}
-			{kinds.length > 1 && kinds.includes(view.kind) ? (
+			{choices.length > 1 && kinds.includes(view.kind) ? (
 				<div className="fg-menu-section" data-padded="">
 					<div className="fg-menu-field">
 						<span>{grid.t('layout')}</span>
 						<Segmented
 							fill
-							value={view.kind}
+							value={chosen}
 							label={grid.t('layout')}
-							options={kinds.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
-							onChange={(kind) => grid.setViewKind(kind, view.id)}
+							options={choices}
+							onChange={(choice) => {
+								const [kind, customId] = choice.split(':') as [ViewKind, string | undefined];
+								store.setViewKind(kind, view.id, customId);
+							}}
 						/>
 					</div>
 				</div>
 			) : null}
 			{view.kind === ViewKind.Chart ? <ChartSettings grid={grid} view={view} /> : null}
 			{view.kind === ViewKind.Graph ? <GraphSettings grid={grid} view={view} /> : null}
+			{view.kind === ViewKind.Calendar ? <CalendarSettings grid={grid} view={view} /> : null}
+			{view.kind === ViewKind.Timeline ? <TimelineSettings grid={grid} view={view} /> : null}
 			{hasCards ? (
 				<div className="fg-menu-section">
 					<div className="fg-menu-row">
@@ -1087,20 +1384,29 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 							onChange={(size) => grid.updateView({ card: { ...card, size } }, view.id)}
 						/>
 					</div>
-					{covers.length ? (
+					{covers.length || computedCover ? (
 						<div className="fg-menu-row">
 							<span>{grid.t('cover')}</span>
 							<Select
-								value={card.coverKey ?? ''}
+								icons={store.config.icons}
+								value={coverChoice}
 								aria-label={grid.t('cover')}
-								onChange={(e) =>
-									grid.updateView(
-										{ card: { ...card, coverKey: e.target.value || undefined } },
-										view.id
-									)
-								}
+								onChange={(e) => {
+									const value = e.target.value;
+									const kind =
+										value === CardCover.None || value === CardCover.Computed
+											? value
+											: CardCover.Property;
+									const coverKey = kind === CardCover.Property ? value : card.coverKey;
+									grid.updateView({ card: { ...card, cover: kind, coverKey } }, view.id);
+								}}
 							>
-								<option value="">{grid.t('coverNone')}</option>
+								<option value={CardCover.None}>{grid.t('coverNone')}</option>
+								{computedCover ? (
+									<option value={CardCover.Computed}>
+										{cardsConfig?.coverLabel ?? grid.t('coverComputed')}
+									</option>
+								) : null}
 								{covers.map((p) => (
 									<option key={p.key} value={p.key}>
 										{p.name}
@@ -1109,6 +1415,36 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 							</Select>
 						</div>
 					) : null}
+					{cover.kind !== CardCover.None ? (
+						<div className="fg-menu-row">
+							<span>{grid.t('cardAspect')}</span>
+							<Segmented
+								value={card.aspect ?? ''}
+								label={grid.t('cardAspect')}
+								options={[
+									{ value: '', label: grid.t('cardAspectFixed') },
+									...Object.values(CardAspect).map((aspect) => ({
+										value: aspect,
+										label: grid.t(`cardAspect.${aspect}`),
+									})),
+								]}
+								onChange={(aspect) =>
+									grid.updateView(
+										{ card: { ...card, aspect: (aspect || undefined) as CardAspect | undefined } },
+										view.id
+									)
+								}
+							/>
+						</div>
+					) : null}
+					<div className="fg-menu-row">
+						<span>{grid.t('cardLabels')}</span>
+						<Switch
+							checked={!card.hideLabels}
+							label={grid.t('cardLabels')}
+							onChange={(show) => grid.updateView({ card: { ...card, hideLabels: !show } }, view.id)}
+						/>
+					</div>
 				</div>
 			) : null}
 			{showRowHeight || showWrap ? (
@@ -1150,7 +1486,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 								menu.close();
 							}}
 						>
-							<Copy size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Duplicate} size={14} />
 							{grid.t('duplicate')}
 						</button>
 					) : null}
@@ -1164,7 +1500,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 								grid.removeView(view.id);
 							}}
 						>
-							<Trash size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Delete} size={14} />
 							{grid.t('delete')}
 						</button>
 					) : null}
@@ -1207,6 +1543,66 @@ export const sortMenu = customMenu<GridMenuData>(GridMenu.Sort, (data) => <SortB
 	position: { horizontal: Horizontal.Right },
 	refocus: false,
 });
+// ── New property ────────────────────────────────────────────────────────
+
+interface PropertyCreateData extends GridMenuData {
+	/** Column the new one goes after. Unset: at the end. */
+	afterKey?: string;
+}
+
+function PropertyCreateBody({ data, menu }: { data: PropertyCreateData; menu: MenuCtx<PropertyCreateData> }) {
+	const store = useMenuGrid(data.grid);
+	const icons = store.config.icons;
+	const kinds = store.features.propertyEditing.kinds;
+	const [name, setName] = useState('');
+	const input = useAutoFocus<HTMLInputElement>();
+	const create = (index: number) => {
+		const kind = kinds[index];
+		if (!kind) return;
+		menu.close();
+		void store.createProperty({
+			name: name.trim() || store.t(`propertyKind.${kind}`),
+			kind,
+			afterKey: data.afterKey,
+		});
+	};
+	const list = useListKeys(kinds.length, create);
+	return (
+		<div className="fg-menu-section">
+			<input
+				ref={input}
+				className="fg-menu-input"
+				aria-label={store.t('propertyName')}
+				placeholder={store.t('propertyName')}
+				value={name}
+				onChange={(e) => setName(e.target.value)}
+				onKeyDown={list.onKeyDown}
+			/>
+			<div className="fg-menu-hint">{store.t('propertyType')}</div>
+			<div role="listbox" aria-label={store.t('propertyType')}>
+				{kinds.map((kind, i) => (
+					<Option
+						key={kind}
+						icons={icons}
+						active={i === list.active}
+						onHover={() => list.setActive(i)}
+						onClick={() => create(i)}
+					>
+						<Glyph icons={icons} name={KIND_ICONS[kind]} size={14} />
+						<span>{store.t(`propertyKind.${kind}`)}</span>
+					</Option>
+				))}
+			</div>
+		</div>
+	);
+}
+
+export const propertyCreateMenu = customMenu<PropertyCreateData>(
+	GridMenu.PropertyCreate,
+	(data, menu) => <PropertyCreateBody data={data} menu={menu} />,
+	{ width: 240 }
+);
+
 export const viewSettingsMenu = customMenu<ViewData>(
 	GridMenu.ViewSettings,
 	(data, menu) => <ViewSettingsBody data={data} menu={menu} />,

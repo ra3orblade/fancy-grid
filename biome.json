@@ -8,6 +8,7 @@
 	"files": {
 		"ignore": [
 			"node_modules",
+			".claude",
 			"dist",
 			".turbo",
 			".vite",
@@ -83,5 +84,28 @@
 				"noDelete": "off"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"include": ["packages/core/src/**"],
+			"linter": {
+				"rules": {
+					"nursery": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"@phosphor-icons/react": "Built-in icons go through runtime/icons.tsx so GridConfig.icons can replace them."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"include": ["packages/core/src/runtime/icons.tsx"],
+			"linter": { "rules": { "nursery": { "noRestrictedImports": "off" } } }
+		}
+	]
 }

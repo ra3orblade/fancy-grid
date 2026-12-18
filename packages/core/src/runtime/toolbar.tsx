@@ -3,39 +3,26 @@
  * `chrome.toolbar.left/right` list `ToolbarItem`s, dispatched by a switch.
  */
 
-import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
-import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
-import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import {
-	ArrowDown,
-	ArrowUp,
-	ArrowsDownUp,
-	ChartBar,
-	Columns,
-	Funnel,
-	GearSix,
-	Graph,
-	Kanban,
-	ListBullets,
-	MagnifyingGlass,
-	Plus,
-	Rows,
-	SquaresFour,
-	Table,
-	Trash,
-	X,
-} from '@phosphor-icons/react';
 import clsx from 'clsx';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { conditionNeedsValue, flattenRules } from '../engine/filter';
 import { formatValue } from '../engine/values';
 import { updateFilterNode } from '../engine/view';
 import type { SelectionAction, ToolbarItem } from '../types/chrome';
-import { DateQuickOption, GridMenu, PropertyKind, SortDirection, ToolbarItemKind, ViewKind } from '../types/enums';
+import {
+	DateQuickOption,
+	GridIcon,
+	GridMenu,
+	PropertyKind,
+	SortDirection,
+	ToolbarItemKind,
+	ViewKind,
+} from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { FilterRule, ViewState } from '../types/view';
+import { useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
+import { Glyph, IconView, VIEW_ICONS, iconParam } from './icons';
 import type { GridStore } from './store';
 
 const DEFAULT_LEFT: ToolbarItem[] = [{ kind: ToolbarItemKind.ViewTabs }];
@@ -57,47 +44,24 @@ function iconOf(item: ToolbarItem, fallback: ReactNode): ReactNode {
 
 // ── View tabs ───────────────────────────────────────────────────────────
 
-function viewIcon<TRecord>(store: GridStore<TRecord>, kind: ViewKind): ReactNode {
-	switch (kind) {
-		case ViewKind.List:
-			return <ListBullets size={14} />;
-		case ViewKind.Board:
-			return <Kanban size={14} />;
-		case ViewKind.Gallery:
-			return <SquaresFour size={14} />;
-		case ViewKind.Graph:
-			return <Graph size={14} />;
-		case ViewKind.Chart:
-			return <ChartBar size={14} />;
-		case ViewKind.Custom: {
-			const icon = store.config.views?.custom?.icon;
-			if (!icon) return null;
-			const Component = icon.icon;
-			return <Component size={icon.size ?? 14} weight={icon.weight} color={icon.color} />;
-		}
-		default:
-			return <Table size={14} />;
-	}
+function viewIcon<TRecord>(store: GridStore<TRecord>, view: ViewState): ReactNode {
+	const own = store.customViewOf(view)?.config.icon;
+	return <IconView spec={own ?? iconParam(store.config.icons, VIEW_ICONS[view.kind])} />;
 }
 
 function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; view: ViewState; active: boolean }) {
-	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-		id: view.id,
-		disabled: !store.features.views.reorder,
-	});
-	const { role: _role, ...rest } = attributes;
+	const item = useDrag().useSortableItem(view.id, !store.features.views.reorder);
 	return (
 		<button
-			ref={setNodeRef}
+			ref={item.ref}
 			type="button"
 			role="tab"
 			aria-selected={active}
 			className="fg-tab"
 			data-active={active || undefined}
-			data-dragging={isDragging || undefined}
-			style={{ transform: CSS.Translate.toString(transform), transition }}
-			{...rest}
-			{...listeners}
+			data-dragging={item.dragging || undefined}
+			style={item.style}
+			{...item.props}
 			onClick={(e) => {
 				if (active) store.openMenu(GridMenu.ViewSettings, e.currentTarget, { viewId: view.id });
 				else store.setActiveView(view.id);
@@ -107,7 +71,7 @@ function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; 
 				store.openMenu(GridMenu.ViewSettings, e.currentTarget, { viewId: view.id });
 			}}
 		>
-			{viewIcon(store, view.kind)}
+			{viewIcon(store, view)}
 			{view.name}
 		</button>
 	);
@@ -115,26 +79,18 @@ function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; 
 
 function ViewTabs<TRecord>({ store }: { store: GridStore<TRecord> }) {
 	const { views, activeViewId } = store.getState();
-	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-	const onDragEnd = (e: DragEndEvent) => {
-		if (!e.over || e.active.id === e.over.id) return;
-		const to = views.findIndex((v) => v.id === e.over!.id);
-		if (to !== -1) store.moveView(String(e.active.id), to);
+	const { Sortable } = useDrag();
+	const onMove = (from: string, toId: string) => {
+		const to = views.findIndex((v) => v.id === toId);
+		if (to !== -1) store.moveView(from, to);
 	};
 	return (
 		<div className="fg-tabs" role="tablist">
-			<DndContext
-				sensors={sensors}
-				collisionDetection={closestCenter}
-				modifiers={[restrictToHorizontalAxis]}
-				onDragEnd={onDragEnd}
-			>
-				<SortableContext items={views.map((v) => v.id)} strategy={horizontalListSortingStrategy}>
-					{views.map((view) => (
-						<ViewTab key={view.id} store={store} view={view} active={view.id === activeViewId} />
-					))}
-				</SortableContext>
-			</DndContext>
+			<Sortable items={views.map((v) => v.id)} onMove={onMove}>
+				{views.map((view) => (
+					<ViewTab key={view.id} store={store} view={view} active={view.id === activeViewId} />
+				))}
+			</Sortable>
 			{store.features.views.create ? (
 				<button
 					type="button"
@@ -142,7 +98,7 @@ function ViewTabs<TRecord>({ store }: { store: GridStore<TRecord> }) {
 					aria-label={store.t('addView')}
 					onClick={() => store.createView()}
 				>
-					<Plus size={14} />
+					<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 				</button>
 			) : null}
 		</div>
@@ -175,13 +131,13 @@ function SearchBox<TRecord>({ store }: { store: GridStore<TRecord> }) {
 					requestAnimationFrame(() => ref.current?.focus());
 				}}
 			>
-				<MagnifyingGlass size={14} />
+				<Glyph icons={store.config.icons} name={GridIcon.Search} size={14} />
 			</button>
 		);
 	}
 	return (
 		<label className="fg-search">
-			<MagnifyingGlass size={14} />
+			<Glyph icons={store.config.icons} name={GridIcon.Search} size={14} />
 			<input
 				ref={ref}
 				value={text}
@@ -207,7 +163,7 @@ function SearchBox<TRecord>({ store }: { store: GridStore<TRecord> }) {
 						ref.current?.focus();
 					}}
 				>
-					<X size={12} />
+					<Glyph icons={store.config.icons} name={GridIcon.Remove} size={12} />
 				</button>
 			) : null}
 		</label>
@@ -261,7 +217,7 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 			return (
 				<ToolbarButton
 					label={label('filter')}
-					icon={iconOf(item, <Funnel size={14} />)}
+					icon={iconOf(item, <Glyph icons={store.config.icons} name={GridIcon.Filter} size={14} />)}
 					count={flattenRules(view.filter).length}
 					className={item.className}
 					onClick={(el) => store.openMenu(GridMenu.Filter, el)}
@@ -272,7 +228,7 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 			return (
 				<ToolbarButton
 					label={label('sort')}
-					icon={iconOf(item, <ArrowsDownUp size={14} />)}
+					icon={iconOf(item, <Glyph icons={store.config.icons} name={GridIcon.Sort} size={14} />)}
 					count={view.sorts.length}
 					className={item.className}
 					onClick={(el) => store.openMenu(GridMenu.Sort, el)}
@@ -283,7 +239,7 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 			return (
 				<ToolbarButton
 					label={label('group')}
-					icon={iconOf(item, <Rows size={14} />)}
+					icon={iconOf(item, <Glyph icons={store.config.icons} name={GridIcon.Group} size={14} />)}
 					count={view.groupBy ? 1 : 0}
 					className={item.className}
 					onClick={(el) => store.openMenu(GridMenu.Group, el)}
@@ -294,7 +250,7 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 			return (
 				<ToolbarButton
 					label={label('properties')}
-					icon={iconOf(item, <Columns size={14} />)}
+					icon={iconOf(item, <Glyph icons={store.config.icons} name={GridIcon.Properties} size={14} />)}
 					className={item.className}
 					onClick={(el) => store.openMenu(GridMenu.PropertyList, el)}
 				/>
@@ -307,7 +263,7 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 					aria-label={label('settings')}
 					onClick={(e) => store.openMenu(GridMenu.ViewSettings, e.currentTarget, { viewId: view.id })}
 				>
-					{iconOf(item, <GearSix size={14} />)}
+					{iconOf(item, <Glyph icons={store.config.icons} name={GridIcon.Settings} size={14} />)}
 				</button>
 			);
 		case ToolbarItemKind.New:
@@ -315,7 +271,10 @@ function renderToolbarItem<TRecord>(store: GridStore<TRecord>, item: ToolbarItem
 			return (
 				<ToolbarButton
 					label={label('new')}
-					icon={iconOf(item, <Plus size={14} weight="bold" />)}
+					icon={iconOf(
+						item,
+						<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} weight="bold" />
+					)}
 					primary
 					className={item.className}
 					onClick={() => void store.createRecord()}
@@ -370,7 +329,7 @@ export function Toolbar<TRecord = any>() {
 			{
 				id: 'delete',
 				label: store.t('delete'),
-				icon: { icon: Trash as any },
+				icon: iconParam(store.config.icons, GridIcon.Delete),
 				danger: true,
 				hidden: (_ids, ctx) => !ctx.canRemove,
 				onClick: (ids, ctx) => ctx.removeRecords(ids),
@@ -439,7 +398,11 @@ export function FilterBar<TRecord = any>() {
 							className="fg-chip-body"
 							onClick={(e) => store.openMenu(GridMenu.Sort, e.currentTarget)}
 						>
-							{sort.direction === SortDirection.Asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
+							{sort.direction === SortDirection.Asc ? (
+								<Glyph icons={store.config.icons} name={GridIcon.SortAsc} size={12} />
+							) : (
+								<Glyph icons={store.config.icons} name={GridIcon.SortDesc} size={12} />
+							)}
 							{property.name}
 						</button>
 						<button
@@ -448,7 +411,7 @@ export function FilterBar<TRecord = any>() {
 							aria-label={store.t('clear')}
 							onClick={() => store.setSorts(view.sorts.filter((s) => s.id !== sort.id))}
 						>
-							<X size={10} weight="bold" />
+							<Glyph icons={store.config.icons} name={GridIcon.Remove} size={10} weight="bold" />
 						</button>
 					</span>
 				);
@@ -472,7 +435,7 @@ export function FilterBar<TRecord = any>() {
 							aria-label={store.t('clear')}
 							onClick={() => store.setFilter(updateFilterNode(view.filter, rule.id, () => null))}
 						>
-							<X size={10} weight="bold" />
+							<Glyph icons={store.config.icons} name={GridIcon.Remove} size={10} weight="bold" />
 						</button>
 					</span>
 				);

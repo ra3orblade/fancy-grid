@@ -4,7 +4,6 @@
  * hand so frozen columns can stay `position: sticky`.
  */
 
-import { CaretDown, CaretRight, Check, DotsSixVertical, Plus } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import clsx from 'clsx';
 import {
@@ -20,16 +19,20 @@ import {
 	useState,
 } from 'react';
 import { aggregatesFor, formatAggregate } from '../engine/aggregate';
+import { bucketLabel } from '../engine/buckets';
 import type { ColumnLayout } from '../engine/columns';
-import { EMPTY_GROUP } from '../engine/group';
+import { EMPTY_GROUP, groupSpecOf } from '../engine/group';
 import type { Line, RecordLine } from '../engine/lines';
 import { rangeBounds } from '../engine/navigation';
 import { formatValue, getValue, resolveOptions } from '../engine/values';
+import type { GridMetrics } from '../types/chrome';
 import type { CellAddress } from '../types/context';
 import {
 	AggregateKind,
 	Align,
+	DateBucket,
 	EditorKind,
+	GridIcon,
 	GridMenu,
 	InsertPlacement,
 	LineKind,
@@ -42,34 +45,28 @@ import type { GroupInfo } from '../types/source';
 import { Tag, renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf } from './cells/util';
-import { DropZone, RecordDnd, useRecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
+import { DetailRow, RowTree } from './expansion';
+import { FilterRow } from './filter-row';
 import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
+import { Glyph } from './icons';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
+import { RecordIcon } from './record-icon';
+import { useRowScroll } from './scroll-target';
 import type { EditingState, GridStore } from './store';
 
-const ROW_HEIGHTS: Record<RowHeight, number> = {
-	[RowHeight.Short]: 36,
-	[RowHeight.Medium]: 56,
-	[RowHeight.Tall]: 88,
-};
-export const HEAD_HEIGHT = 36;
-const GROUP_HEIGHT = 40;
-const FOOT_HEIGHT = 36;
-const ADD_HEIGHT = 36;
-export const GUTTER_WIDTH = 44;
-/** Trailing cell that holds the "add column" button. */
-export const TAIL_WIDTH = 48;
 const COL_OVERSCAN = 2;
 
-function lineHeight(line: Line, rowHeight: number): number {
+function lineHeight(line: Line, rowHeight: number, metrics: GridMetrics): number {
 	switch (line.kind) {
 		case LineKind.GroupHeader:
-			return GROUP_HEIGHT;
+			return metrics.groupHeight;
 		case LineKind.GroupFooter:
-			return FOOT_HEIGHT;
+			return metrics.footerHeight;
 		case LineKind.AddRow:
-			return ADD_HEIGHT;
+			return metrics.addRowHeight;
 		default:
 			return rowHeight;
 	}
@@ -95,6 +92,78 @@ export interface VisibleColumns<TRecord = any> {
 	rest: ColumnLayout<TRecord>[];
 	/** Width of the gap standing in for unrendered columns before `rest`. */
 	spacer: number;
+	/** Leading column (drag handle, row checkbox). */
+	gutter: number;
+	/** `Pin.Start` columns, right after the gutter. */
+	pinStart: ColumnLayout<TRecord>[];
+	/** Where the user's columns start: the gutter plus the start pins. */
+	lead: number;
+	/** `Pin.End` columns, inside the trailing column. */
+	pinEnd: ColumnLayout<TRecord>[];
+	/** Trailing column; 0 when it is off. */
+	tail: number;
+}
+
+/** Display-only cells of pinned columns: never active, edited, copied or navigated to. */
+export function PinnedCells<TRecord>({
+	store,
+	record,
+	columns,
+	offset,
+}: {
+	store: GridStore<TRecord>;
+	/** Null in the header and footer, which leave pinned columns blank. */
+	record: TRecord | null;
+	columns: ColumnLayout<TRecord>[];
+	/** Sticky left edge of the first column; undefined inside the tail. */
+	offset?: number;
+}) {
+	return (
+		<>
+			{columns.map((column) => {
+				const { property } = column;
+				const style: CSSProperties = { width: column.width };
+				if (offset !== undefined) style.left = offset + column.left;
+				const value = record === null ? undefined : getValue(record, property);
+				const extra = property.cell?.className;
+				return (
+					<div
+						key={column.key}
+						role={record === null ? 'presentation' : 'gridcell'}
+						className={clsx(
+							'fg-cell',
+							'fg-pin-cell',
+							record !== null && typeof extra === 'function'
+								? (extra as (v: any, r: TRecord) => string | undefined)(value, record)
+								: typeof extra === 'string'
+									? extra
+									: undefined
+						)}
+						style={style}
+						data-pin={property.pin}
+						data-pin-key={column.key}
+						data-align={property.align}
+					>
+						{record === null ? null : renderCellDisplay(value, record, property, store.ctx)}
+					</div>
+				);
+			})}
+		</>
+	);
+}
+
+/** The trailing column of a body or footer row: the end pins, or nothing. */
+function Tail<TRecord>({
+	store,
+	record,
+	columns,
+}: { store: GridStore<TRecord>; record: TRecord | null; columns: VisibleColumns<TRecord> }) {
+	if (!columns.tail || !columns.pinEnd.length) return null;
+	return (
+		<div className="fg-tail" style={{ width: columns.tail }} data-pinned="">
+			<PinnedCells store={store} record={record} columns={columns.pinEnd} />
+		</div>
+	);
 }
 
 // ── Cells ───────────────────────────────────────────────────────────────
@@ -136,11 +205,7 @@ function Cell<TRecord>({
 	const style: CSSProperties = { width: column.width };
 	if (column.frozen) style.left = gutter + column.left;
 	const showOpen =
-		property.primary &&
-		store.features.rowOpen.enabled &&
-		store.features.rowOpen.trigger === RowOpenTrigger.Button &&
-		!!store.config.lifecycle?.onRecordOpen &&
-		!editor;
+		property.primary && store.canOpen && store.features.rowOpen.trigger === RowOpenTrigger.Button && !editor;
 
 	return (
 		<div
@@ -165,9 +230,11 @@ function Cell<TRecord>({
 			data-frozen={column.frozen || undefined}
 			data-frozen-last={lastFrozen || undefined}
 			data-readonly={!editable || undefined}
-			data-wrap={wrap || undefined}
+			data-wrap={(wrap && (store.view.wrap || column.view.wrap)) || undefined}
 			data-primary={property.primary || undefined}
 		>
+			{property.primary ? <RowTree store={store} line={line} /> : null}
+			{property.primary ? <RecordIcon store={store} record={line.record} /> : null}
 			{content ??
 				(active && editable && property.placeholder ? (
 					<span className="fg-placeholder">{property.placeholder}</span>
@@ -196,7 +263,6 @@ interface RowProps<TRecord> {
 	store: GridStore<TRecord>;
 	line: RecordLine<TRecord>;
 	columns: VisibleColumns<TRecord>;
-	gutter: number;
 	idPrefix: string;
 	width: number;
 	top: number;
@@ -208,6 +274,8 @@ interface RowProps<TRecord> {
 	rangeFrom: number;
 	rangeTo: number;
 	selected: boolean;
+	/** The record open beside the grid. */
+	current: boolean;
 	canDrag: boolean;
 	wrap: boolean;
 	className: string | undefined;
@@ -218,9 +286,10 @@ interface RowProps<TRecord> {
 }
 
 function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
-	const { store, line, columns, gutter } = p;
+	const { store, line, columns } = p;
+	const { gutter } = columns;
 	const { rowSelection } = store.features;
-	const dnd = useRecordDnd(store, line);
+	const dnd = useDrag().useRecordDnd(store, line);
 	const { measure } = p;
 	const dndRef = dnd.ref;
 	const ref = useCallback(
@@ -236,7 +305,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			store={store}
 			line={line}
 			column={column}
-			gutter={gutter}
+			gutter={columns.lead}
 			idPrefix={p.idPrefix}
 			active={p.activeKey === column.key}
 			inRange={column.index >= p.rangeFrom && column.index <= p.rangeTo}
@@ -251,21 +320,30 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			role="row"
 			aria-rowindex={line.recordIndex + 2}
 			aria-selected={p.selected || undefined}
+			aria-current={p.current || undefined}
+			aria-expanded={line.expanded}
 			className={clsx('fg-row', p.className)}
 			style={{
 				transform: `translateY(${p.top}px)`,
 				width: p.width,
 				height: p.height,
-				minHeight: p.wrap ? ROW_HEIGHTS[RowHeight.Short] : undefined,
+				minHeight: p.wrap ? store.metrics.rowHeights[RowHeight.Short] : undefined,
 			}}
 			data-line={line.id}
 			data-index={p.index}
 			data-selected={p.selected || undefined}
+			data-current={p.current || undefined}
 			data-dragging={p.dragging || undefined}
 			data-drop={p.drop}
+			data-openable={store.opensOnClick || undefined}
 		>
 			{gutter ? (
 				<div className="fg-gutter" style={{ width: gutter }}>
+					{store.config.chrome?.rowNumbers ? (
+						<span className="fg-row-number" aria-hidden="true">
+							{store.rowNumber(line.id)}
+						</span>
+					) : null}
 					{p.canDrag ? (
 						<span
 							className="fg-handle"
@@ -274,10 +352,10 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 							onMouseDown={(e) => e.stopPropagation()}
 							onClick={() => store.toggleSelection(line.recordId)}
 						>
-							<DotsSixVertical size={14} weight="bold" />
+							<Glyph icons={store.config.icons} name={GridIcon.DragHandle} size={14} weight="bold" />
 						</span>
 					) : null}
-					{rowSelection.enabled && rowSelection.checkboxColumn ? (
+					{rowSelection.enabled && rowSelection.checkboxColumn && !line.depth ? (
 						<span
 							role="checkbox"
 							aria-checked={p.selected}
@@ -290,14 +368,18 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 								store.toggleSelection(line.recordId, e.shiftKey);
 							}}
 						>
-							{p.selected ? <Check size={12} weight="bold" /> : null}
+							{p.selected ? (
+								<Glyph icons={store.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+							) : null}
 						</span>
 					) : null}
 				</div>
 			) : null}
+			<PinnedCells store={store} record={line.record} columns={columns.pinStart} offset={gutter} />
 			{columns.frozen.map((c, i) => cell(c, i === columns.frozen.length - 1))}
 			{columns.spacer ? <div className="fg-spacer" style={{ width: columns.spacer }} /> : null}
 			{columns.rest.map((c) => cell(c))}
+			<Tail store={store} record={line.record} columns={columns} />
 		</div>
 	);
 }
@@ -307,32 +389,45 @@ const RecordRow = memo(RecordRowInner) as typeof RecordRowInner;
 export function groupLabel<TRecord>(store: GridStore<TRecord>, property: PropertySpec<TRecord>, group: GroupInfo) {
 	const { id, value } = group;
 	if (id === EMPTY_GROUP) return <span className="fg-muted">{store.t('noValue')}</span>;
+	const spec = groupSpecOf(property);
+	if (spec?.getLabel) return <span>{spec.getLabel(id, store.ctx)}</span>;
 	if (property.kind === PropertyKind.Select || property.kind === PropertyKind.MultiSelect) {
 		const option = resolveOptions(property, store.ctx).find((o) => o.id === id);
 		return <Tag name={option?.name ?? id} color={option?.color} />;
 	}
 	if (property.kind === PropertyKind.Checkbox) return <span>{store.t(value ? 'checked' : 'unchecked')}</span>;
-	if (property.kind === PropertyKind.Date)
-		return <span>{formatValue(value, { ...property, includeTime: false } as PropertySpec<TRecord>)}</span>;
+	if (property.kind === PropertyKind.Date && !spec?.getGroupId) {
+		const bucket = store.view.groupBy?.dateBucket ?? DateBucket.Day;
+		if (bucket === DateBucket.Day)
+			return <span>{formatValue(value, { ...property, includeTime: false } as PropertySpec<TRecord>)}</span>;
+		return (
+			<span>
+				{bucketLabel(Number(id), bucket, {
+					locale: property.locale,
+					relative: (span) => store.t(`relativeSpan.${span}`),
+				})}
+			</span>
+		);
+	}
 	return <span>{formatValue(Array.isArray(value) ? value : value, property, undefined, store.ctx) || id}</span>;
 }
 
 interface FooterCellsProps<TRecord> {
 	store: GridStore<TRecord>;
 	columns: VisibleColumns<TRecord>;
-	gutter: number;
 	groupId?: string;
 	/** Bumps when data or aggregate choices change. */
 	version: unknown;
 }
 
-function FooterCells<TRecord>({ store, columns, gutter, groupId }: FooterCellsProps<TRecord>) {
+function FooterCells<TRecord>({ store, columns, groupId }: FooterCellsProps<TRecord>) {
+	const { gutter, lead } = columns;
 	const cell = (column: ColumnLayout<TRecord>, lastFrozen = false) => {
 		const kind = column.view.aggregate ?? AggregateKind.None;
 		const offered = aggregatesFor(column.property).length > 0;
 		const raw = kind === AggregateKind.None ? null : store.aggregateValue(column.key, kind, groupId);
 		const style: CSSProperties = { width: column.width };
-		if (column.frozen) style.left = gutter + column.left;
+		if (column.frozen) style.left = lead + column.left;
 		return (
 			<div
 				key={column.key}
@@ -360,9 +455,11 @@ function FooterCells<TRecord>({ store, columns, gutter, groupId }: FooterCellsPr
 	return (
 		<>
 			{gutter ? <div className="fg-gutter" style={{ width: gutter }} /> : null}
+			<PinnedCells store={store} record={null} columns={columns.pinStart} offset={gutter} />
 			{columns.frozen.map((c, i) => cell(c, i === columns.frozen.length - 1))}
 			{columns.spacer ? <div className="fg-spacer" style={{ width: columns.spacer }} /> : null}
 			{columns.rest.map((c) => cell(c))}
+			<Tail store={store} record={null} columns={columns} />
 		</>
 	);
 }
@@ -371,6 +468,7 @@ function FooterCells<TRecord>({ store, columns, gutter, groupId }: FooterCellsPr
 
 export function GridView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const { features } = store;
 	const view = store.view;
@@ -379,31 +477,53 @@ export function GridView<TRecord = any>() {
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A cell's press belongs to cell navigation, the handle's to the reorder drag.
+	const nativeDrag = useNativeDrag(
+		store,
+		rootRef,
+		(target) =>
+			(store.features.cellNavigation && !!target.closest('[data-key]')) ||
+			(store.canReorder && !!target.closest('.fg-handle'))
+	);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
-	const hasGutter = (features.rowSelection.enabled && features.rowSelection.checkboxColumn) || features.rowReorder;
-	const gutter = hasGutter ? GUTTER_WIDTH : 0;
-	const tail = features.columnVisibility ? TAIL_WIDTH : 0;
-	const width = gutter + layout.totalWidth + tail;
-	const wrap = features.wrap && view.wrap;
-	const rowHeight = ROW_HEIGHTS[features.rowHeight.enabled ? view.rowHeight : features.rowHeight.default];
+	const { metrics } = store;
+	const gutter = store.gutterWidth;
+	// The user's columns start after the gutter and the start pins; frozen offsets count from here.
+	const lead = gutter + layout.pinStartWidth;
+	const tail = layout.tailWidth;
+	const width = lead + layout.totalWidth + tail;
+	// A wrapping column makes rows as tall as their text, so they are measured.
+	const wrap = features.wrap && (view.wrap || view.properties.some((p) => p.visible && p.wrap));
+	const rowHeight = metrics.rowHeights[store.rowHeight];
 	const showFooter = store.canAggregate;
+	const filterRow = store.filterRowVisible;
 
 	// ── Row virtualisation ──────────────────────────────────────────────
+	// Rows scroll in the grid's own scroller, or with the page when the grid is as tall as its rows.
+	const scroll = useRowScroll(store, scrollerRef, bodyRef);
+	const { margin, page } = scroll;
+	const headWrapRef = useRef<HTMLDivElement>(null);
+	const footWrapRef = useRef<HTMLDivElement>(null);
 	const virtualizer = useVirtualizer({
+		...scroll.options,
 		count: lines.length,
-		getScrollElement: () => scrollerRef.current,
-		estimateSize: (i) => lineHeight(lines[i]!, rowHeight),
+		estimateSize: (i) => {
+			const line = lines[i]!;
+			return line.kind === LineKind.Detail
+				? (store.config.views?.expansion?.estimateHeight?.(line.record) ?? metrics.detailHeight)
+				: lineHeight(line, rowHeight, metrics);
+		},
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 8,
-		// Scroll offsets are measured from the body, which sits under the sticky header.
-		scrollPaddingStart: HEAD_HEIGHT,
-		scrollPaddingEnd: showFooter ? FOOT_HEIGHT : 0,
+		// Scroll offsets are measured from the body, which sits under the sticky header (and filter row).
+		scrollPaddingStart: metrics.headerHeight + (filterRow ? metrics.filterRowHeight : 0),
+		scrollPaddingEnd: showFooter ? metrics.footerHeight : 0,
 	});
 	// Fixed heights change with the row-height setting; cached sizes must follow.
 	useLayoutEffect(() => {
 		virtualizer.measure();
-	}, [rowHeight, wrap, virtualizer]);
+	}, [rowHeight, wrap, metrics, virtualizer]);
 	const items = virtualizer.getVirtualItems();
 
 	// ── Column windowing ────────────────────────────────────────────────
@@ -434,13 +554,40 @@ export function GridView<TRecord = any>() {
 		};
 	}, []);
 
-	const win = columnWindow(layout.columns, layout.frozenCount, viewport.left, viewport.width, gutter);
+	// The page-scroll header and footer sit outside the scroller; keep them level with it.
+	useLayoutEffect(() => {
+		const el = scrollerRef.current;
+		if (!el || !page) return;
+		const sync = () => {
+			if (headWrapRef.current) headWrapRef.current.scrollLeft = el.scrollLeft;
+			if (footWrapRef.current) footWrapRef.current.scrollLeft = el.scrollLeft;
+		};
+		sync();
+		el.addEventListener('scroll', sync, { passive: true });
+		return () => el.removeEventListener('scroll', sync);
+	}, [page]);
+
+	// Flex columns share what the viewport leaves after the gutter.
+	useLayoutEffect(() => {
+		store.setSpace(viewport.width - gutter);
+	}, [store, viewport.width, gutter]);
+
+	const win = columnWindow(layout.columns, layout.frozenCount, viewport.left, viewport.width, lead);
 	const columns = useMemo<VisibleColumns<TRecord>>(() => {
 		const frozen = layout.columns.slice(0, layout.frozenCount);
 		const rest = layout.columns.slice(win.start, win.end + 1);
 		const first = rest[0];
-		return { frozen, rest, spacer: first ? first.left - layout.frozenWidth : 0 };
-	}, [layout, win.start, win.end]);
+		return {
+			frozen,
+			rest,
+			spacer: first ? first.left - layout.frozenWidth : 0,
+			gutter,
+			pinStart: layout.pinStart,
+			lead,
+			pinEnd: layout.pinEnd,
+			tail,
+		};
+	}, [layout, win.start, win.end, gutter, lead, tail]);
 
 	// ── Store wiring ────────────────────────────────────────────────────
 	useEffect(() => {
@@ -453,7 +600,7 @@ export function GridView<TRecord = any>() {
 			if (index !== -1) virtualizer.scrollToIndex(index, { align: 'auto' });
 			const column = store.layout.columns.find((c) => c.key === cell.key);
 			if (!column || column.frozen) return;
-			const g = gutter;
+			const g = lead;
 			const left = g + column.left;
 			const visibleFrom = scroller.scrollLeft + g + store.layout.frozenWidth;
 			const visibleTo = scroller.scrollLeft + scroller.clientWidth;
@@ -464,20 +611,20 @@ export function GridView<TRecord = any>() {
 			store.setRoot(null);
 			store.setScrollHandler(null);
 		};
-	}, [store, virtualizer, gutter]);
+	}, [store, virtualizer, lead]);
 
 	// A different view starts at the top-left, not wherever the last one was scrolled.
 	useLayoutEffect(() => {
 		scrollerRef.current?.scrollTo({ top: 0, left: 0 });
 	}, [view.id]);
 	useLayoutEffect(() => {
-		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+		if (state.scrollRev) scroll.toTop();
 	}, [state.scrollRev]);
 
 	// ── Infinite loading (remote sources) ───────────────────────────────
 	const lastItem = items[items.length - 1];
 	useEffect(() => {
-		if (store.adapter.sync || !lastItem) return;
+		if (!store.paged || !lastItem) return;
 		if (!state.groups) {
 			if (lastItem.index >= lines.length - 10) store.loadMore();
 			return;
@@ -502,10 +649,19 @@ export function GridView<TRecord = any>() {
 		const line = store.lineOf({ recordId: '', lineId: row.dataset.line! });
 		return line ? { recordId: line.recordId, key: el.dataset.key!, lineId: line.id } : null;
 	};
+	/** The record row an event landed on, whether on a cell, a pinned cell or the gutter. */
+	const recordFromEvent = (target: EventTarget | null): string | null => {
+		const row = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-line]');
+		if (!row || !bodyRef.current?.contains(row)) return null;
+		return store.lineOf({ recordId: '', lineId: row.dataset.line! })?.recordId ?? null;
+	};
 	const dragAnchor = useRef<CellAddress | null>(null);
 
+	// A control the host put in a cell keeps its clicks: no activation, range, open or edit.
+	const ownsEvent = (e: ReactMouseEvent) => store.isInteractive(e.target, bodyRef.current);
+
 	const onMouseDown = (e: ReactMouseEvent) => {
-		if (e.button !== 0) return;
+		if (e.button !== 0 || ownsEvent(e)) return;
 		const cell = cellFromEvent(e.target);
 		if (!cell) return;
 		const current = store.getState();
@@ -524,7 +680,7 @@ export function GridView<TRecord = any>() {
 		}
 		const property = store.getProperty(cell.key);
 		const toggles = property && editorKindOf(property) === EditorKind.Toggle;
-		if (same && !current.range && !toggles) {
+		if (same && !current.range && !toggles && !store.opensOnClick) {
 			// Second click on the active cell enters it.
 			e.preventDefault();
 			store.activate(cell);
@@ -560,6 +716,7 @@ export function GridView<TRecord = any>() {
 	}, []);
 
 	const onDoubleClick = (e: ReactMouseEvent) => {
+		if (ownsEvent(e)) return;
 		const cell = cellFromEvent(e.target);
 		if (!cell) return;
 		if (features.rowOpen.enabled && features.rowOpen.trigger === RowOpenTrigger.DoubleClick)
@@ -568,17 +725,25 @@ export function GridView<TRecord = any>() {
 	};
 
 	const onClick = (e: ReactMouseEvent) => {
-		if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.PrimaryClick) return;
+		if (!features.rowOpen.enabled || e.button !== 0 || ownsEvent(e)) return;
+		if (store.opensOnClick) {
+			// A modified click selects or extends; a drag that made a range is not a click.
+			if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || store.getState().range) return;
+			if ((e.target as HTMLElement).closest('.fg-gutter')) return;
+			const recordId = recordFromEvent(e.target);
+			if (recordId) store.openRecord(recordId);
+			return;
+		}
 		const cell = cellFromEvent(e.target);
-		if (cell && store.getProperty(cell.key)?.primary) store.openRecord(cell.recordId);
+		if (cell && features.rowOpen.trigger === RowOpenTrigger.PrimaryClick && store.getProperty(cell.key)?.primary)
+			store.openRecord(cell.recordId);
 	};
 
 	const onContextMenu = (e: ReactMouseEvent) => {
+		// Pinned cells have no cell address but still belong to their row.
 		const cell = cellFromEvent(e.target);
-		if (!cell || store.config.menus?.[GridMenu.RowContext] === false) return;
-		e.preventDefault();
-		if (!store.getState().selection.includes(cell.recordId)) store.setActiveCell(cell);
-		store.openMenu(GridMenu.RowContext, new DOMRect(e.clientX, e.clientY, 0, 0), { recordId: cell.recordId });
+		const recordId = cell?.recordId ?? recordFromEvent(e.target);
+		if (recordId) store.openRecordMenu(recordId, e.nativeEvent, cell ?? undefined);
 	};
 
 	// ── Render ──────────────────────────────────────────────────────────
@@ -586,6 +751,7 @@ export function GridView<TRecord = any>() {
 	const navRange = store.navRange(state.range);
 	const bounds = navRange ? rangeBounds(nav, navRange) : null;
 	const selected = useMemo(() => new Set(state.selection), [state.selection]);
+	const current = store.currentRecordId;
 	const groupProperty = view.groupBy ? store.getProperty(view.groupBy.key) : undefined;
 	const canDrag = store.canReorder;
 	const rowClassName = store.config.chrome?.rowClassName;
@@ -609,6 +775,7 @@ export function GridView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
@@ -621,14 +788,31 @@ export function GridView<TRecord = any>() {
 					aria-label={view.name}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					data-loading={state.loading || undefined}
+					data-fits={store.autoHeight || undefined}
+					data-page-scroll={page || undefined}
+					data-text-select={!features.cellNavigation || undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
 					onCut={(e) => handleCopy(store, e, true)}
 					onPaste={(e) => handlePaste(store, e)}
 				>
+					{page ? (
+						// Rows scroll with the page: the header sticks to it from outside the sideways scroller.
+						<div
+							ref={headWrapRef}
+							className="fg-head-wrap"
+							data-sticky={features.stickyHeader || undefined}
+						>
+							<div style={{ width }}>
+								<HeaderRow columns={columns} sticky={false} />
+								{filterRow ? <FilterRow columns={columns} sticky={false} /> : null}
+							</div>
+						</div>
+					) : null}
 					<div ref={scrollerRef} className="fg-scroller">
 						<div className="fg-canvas" style={{ width }}>
-							<HeaderRow columns={columns} gutter={gutter} tail={tail} sticky={features.stickyHeader} />
+							{page ? null : <HeaderRow columns={columns} sticky={features.stickyHeader} />}
+							{filterRow && !page ? <FilterRow columns={columns} sticky={features.stickyHeader} /> : null}
 							{/* biome-ignore lint/a11y/useKeyWithMouseEvents: range dragging is pointer-only; Shift+arrows is the keyboard path */}
 							<div
 								ref={bodyRef}
@@ -644,7 +828,7 @@ export function GridView<TRecord = any>() {
 									const line = lines[item.index];
 									if (!line) return null;
 									const style: CSSProperties = {
-										transform: `translateY(${item.start}px)`,
+										transform: `translateY(${item.start - margin}px)`,
 										width,
 										height: item.size,
 									};
@@ -661,10 +845,9 @@ export function GridView<TRecord = any>() {
 												store={store}
 												line={line}
 												columns={columns}
-												gutter={gutter}
 												idPrefix={idPrefix}
 												width={width}
-												top={item.start}
+												top={item.start - margin}
 												height={wrap ? undefined : item.size}
 												index={item.index}
 												activeKey={isActive ? state.activeCell!.key : null}
@@ -672,6 +855,7 @@ export function GridView<TRecord = any>() {
 												rangeFrom={inRows ? bounds!.left : -1}
 												rangeTo={inRows ? bounds!.right : -2}
 												selected={selected.has(line.recordId)}
+												current={line.recordId === current}
 												canDrag={canDrag}
 												wrap={wrap}
 												className={rowClassName?.(line.record, store.ctx)}
@@ -696,6 +880,7 @@ export function GridView<TRecord = any>() {
 												key={line.id}
 												className="fg-row fg-group"
 												style={style}
+												data-group-header={line.group.id}
 												data-collapsed={line.collapsed || undefined}
 											>
 												<button
@@ -705,9 +890,19 @@ export function GridView<TRecord = any>() {
 													onClick={() => store.toggleGroup(line.group.id)}
 												>
 													{line.collapsed ? (
-														<CaretRight size={12} weight="bold" />
+														<Glyph
+															icons={store.config.icons}
+															name={GridIcon.GroupCollapsed}
+															size={12}
+															weight="bold"
+														/>
 													) : (
-														<CaretDown size={12} weight="bold" />
+														<Glyph
+															icons={store.config.icons}
+															name={GridIcon.GroupExpanded}
+															size={12}
+															weight="bold"
+														/>
 													)}
 													{groupProperty
 														? groupLabel(store, groupProperty, line.group)
@@ -715,6 +910,20 @@ export function GridView<TRecord = any>() {
 													<span className="fg-group-count">{line.group.count}</span>
 												</button>
 											</DropZone>
+										);
+									}
+
+									if (line.kind === LineKind.Detail) {
+										return (
+											<DetailRow
+												key={line.id}
+												store={store}
+												line={line}
+												index={item.index}
+												measure={virtualizer.measureElement}
+												style={{ transform: style.transform, width }}
+												width={viewport.width}
+											/>
 										);
 									}
 
@@ -740,7 +949,7 @@ export function GridView<TRecord = any>() {
 														void store.createRecord({}, { groupId: line.groupId })
 													}
 												>
-													<Plus size={14} />
+													<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 													{store.t('addRecord')}
 												</button>
 											</DropZone>
@@ -752,7 +961,6 @@ export function GridView<TRecord = any>() {
 											<FooterCells
 												store={store}
 												columns={columns}
-												gutter={gutter}
 												groupId={line.groupId}
 												version={state.buckets}
 											/>
@@ -770,18 +978,20 @@ export function GridView<TRecord = any>() {
 											))}
 								</div>
 							) : null}
-							{showFooter ? (
+							{showFooter && !page ? (
 								<div className="fg-row fg-foot fg-foot-sticky" style={{ width }}>
-									<FooterCells
-										store={store}
-										columns={columns}
-										gutter={gutter}
-										version={state.buckets}
-									/>
+									<FooterCells store={store} columns={columns} version={state.buckets} />
 								</div>
 							) : null}
 						</div>
 					</div>
+					{showFooter && page ? (
+						<div ref={footWrapRef} className="fg-foot-wrap">
+							<div className="fg-row fg-foot" style={{ width }}>
+								<FooterCells store={store} columns={columns} version={state.buckets} />
+							</div>
+						</div>
+					) : null}
 					{state.loading ? (
 						<div className="fg-loading" role="status">
 							{store.t('loading')}

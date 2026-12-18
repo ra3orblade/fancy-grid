@@ -7,37 +7,100 @@
 import { LocalStorageAdapter } from '@react-fancy-menus/core/runtime';
 import type { StorageAdapter } from '@react-fancy-menus/core/types';
 import { aggregate } from '../engine/aggregate';
+import {
+	type CalendarWindow,
+	type DaySpan,
+	calendarWindow,
+	dayValue,
+	daysBetween,
+	shiftDateValue,
+	spanOf,
+	stepAnchor,
+} from '../engine/calendar';
 import { chartCategoryProperties } from '../engine/chart';
-import { type ColumnsLayout, arrayMove, clampWidth, layoutColumns } from '../engine/columns';
-import { defaultsFromFilter } from '../engine/filter';
+import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } from '../engine/columns';
+import {
+	contextRefsChanged,
+	defaultsFromFilter,
+	filterRowCondition,
+	filterRowRule,
+	resolveContextRefs,
+	setFilterRowValue,
+} from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
-import { arrangeGroups, canGroupBy, groupIdsOf, groupValue } from '../engine/group';
-import { type Line, type RecordLine, buildLines, recordLines } from '../engine/lines';
+import {
+	type Lanes,
+	arrangeGroups,
+	canGroupBy,
+	canLane,
+	groupIdsOf,
+	groupValue,
+	laneGroups,
+	moveToGroup,
+} from '../engine/group';
+import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
-import { moveIds } from '../engine/sort';
-import { getValue, setValue } from '../engine/values';
-import { normalizeView, normalizeViews, uid } from '../engine/view';
+import { moveIds, nextHeaderSort } from '../engine/sort';
+import { type TimelineAxis, draggedSpan, timelineAxis } from '../engine/timeline';
+import { formatValue, getValue, isEmptyValue, resolveOptions, setValue, toIdList } from '../engine/values';
+import {
+	type CustomViewEntry,
+	calendarProperties,
+	customViewOf,
+	customViews,
+	normalizeCalendar,
+	normalizeProperties,
+	normalizeTimeline,
+	normalizeView,
+	normalizeViews,
+	uid,
+} from '../engine/view';
+import type { ColumnWidthMetrics, GridMetrics } from '../types/chrome';
 import type { AnalyticsEvent, CellAddress, CellRange, GridCtx } from '../types/context';
 import {
 	AggregateKind,
 	AnalyticsEventKind,
+	CalendarRange,
 	EditorKind,
-	type GridMenu,
+	EmptyPlacement,
+	FilterCondition,
+	FilterOperator,
+	GridHeight,
+	GridMenu,
+	HeaderClick,
 	InsertPlacement,
+	LineKind,
 	NavDirection,
+	PropertyKind,
+	RowHeight,
+	RowOpenTrigger,
 	SelectionMode,
 	SourceEventKind,
+	TimelineEdge,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
+import type { PropertyCreateRequest } from '../types/lifecycle';
 import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
-import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
-import { cellMenuOf, editorKindOf } from './cells/util';
-import { type ResolvedFeatures, resolveFeatures } from './features';
-import { type SourceAdapter, createAdapter } from './source';
+import type {
+	CalendarState,
+	ExpansionConfig,
+	FilterGroup,
+	GroupByState,
+	SortRule,
+	TimelineState,
+	ViewInit,
+	ViewProperty,
+	ViewState,
+} from '../types/view';
+import { cellMenuOf, editorKindOf, isInteractive } from './cells/util';
+import { type GridCapabilities, type ResolvedFeatures, resolveFeatures } from './features';
+import { resolveMetrics } from './metrics';
+import { type SourceAdapter, createAdapter, sourceShape } from './source';
 
 export interface Bucket<TRecord = any> {
 	records: TRecord[];
@@ -64,6 +127,12 @@ export interface GridState<TRecord = any> {
 	loading: boolean;
 	error: unknown;
 	selection: string[];
+	/** The current record when `GridConfig.currentRecordId` does not control it. */
+	currentRecordId: string | null;
+	/** Column whose header is being renamed. */
+	renamingColumn: string | null;
+	/** A day the calendar layout shows (its range is drawn around it). */
+	calendarAnchor: number;
 	activeCell: CellAddress | null;
 	range: CellRange | null;
 	editing: EditingState | null;
@@ -74,10 +143,24 @@ export interface GridState<TRecord = any> {
 export interface StoreDeps {
 	openMenu: (id: GridMenu, anchor: Element | DOMRect | null, data: Record<string, unknown>) => void;
 	closeMenus: () => void;
+	/** What the grid was built with; features needing a missing part are off. */
+	capabilities?: GridCapabilities;
 }
 
 const UNGROUPED = '';
 const EMPTY_BUCKET: Bucket = { records: [], hasMore: false, loading: false };
+
+/** A timeline row: a lane's heading, or a record with the days its bar covers (null: no start date). */
+export type TimelineRow<TRecord> =
+	| { kind: LineKind.GroupHeader; group: GroupInfo }
+	| { kind: LineKind.Record; record: TRecord; span: DaySpan | null };
+
+export interface TimelineModel<TRecord> {
+	rows: TimelineRow<TRecord>[];
+	/** Record id → the days its bar covers. */
+	spans: Map<string, DaySpan>;
+	axis: TimelineAxis;
+}
 
 function memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
 	let lastArgs: A | undefined;
@@ -91,9 +174,54 @@ function memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R 
 	};
 }
 
+/** Same records (by object) in the same order. */
+function sameRecords<T>(a: T[], b: T[]): boolean {
+	return a.length === b.length && a.every((r, i) => r === b[i]);
+}
+
+/**
+ * The buckets and groups of a reload, keeping each earlier bucket (and the
+ * whole map, and the groups) that has not changed, so the lines and rows
+ * built from them are kept too: a store that hands over an unchanged
+ * snapshot redraws nothing.
+ */
+function keepUnchanged<TRecord>(
+	before: Record<string, Bucket<TRecord>>,
+	after: Record<string, Bucket<TRecord>>,
+	groupsBefore: GroupInfo[] | null,
+	groupsAfter: GroupInfo[] | null
+): { buckets: Record<string, Bucket<TRecord>>; groups: GroupInfo[] | null } {
+	let all = Object.keys(before).length === Object.keys(after).length;
+	const buckets: Record<string, Bucket<TRecord>> = {};
+	for (const [id, next] of Object.entries(after)) {
+		const prev = before[id];
+		const same =
+			!!prev &&
+			prev.total === next.total &&
+			prev.hasMore === next.hasMore &&
+			prev.loading === next.loading &&
+			sameRecords(prev.records, next.records);
+		buckets[id] = same ? prev : next;
+		if (!same) all = false;
+	}
+	const sameGroups =
+		groupsBefore === groupsAfter ||
+		(!!groupsBefore &&
+			!!groupsAfter &&
+			groupsBefore.length === groupsAfter.length &&
+			groupsBefore.every(
+				(g, i) =>
+					g.id === groupsAfter[i]!.id &&
+					g.count === groupsAfter[i]!.count &&
+					g.value === groupsAfter[i]!.value
+			));
+	return { buckets: all ? before : buckets, groups: sameGroups ? groupsBefore : groupsAfter };
+}
+
 export class GridStore<TRecord = any> {
 	config: GridConfig<TRecord>;
 	features: ResolvedFeatures;
+	metrics: GridMetrics;
 	adapter: SourceAdapter<TRecord>;
 	readonly ctx: GridCtx<TRecord>;
 
@@ -104,6 +232,7 @@ export class GridStore<TRecord = any> {
 	private rawGroups: GroupInfo[] | null = null;
 	private abort: AbortController | null = null;
 	private unsubscribeSource: (() => void) | null = null;
+	private mounted = false;
 	private scrollHandler: ((cell: CellAddress) => void) | null = null;
 	private lastSelected: string | null = null;
 	private root: HTMLElement | null = null;
@@ -111,7 +240,8 @@ export class GridStore<TRecord = any> {
 	constructor(config: GridConfig<TRecord>, deps: StoreDeps) {
 		this.config = config;
 		this.deps = deps;
-		this.features = resolveFeatures(config.features);
+		this.features = resolveFeatures(config.features, this.deps.capabilities);
+		this.metrics = resolveMetrics(config.chrome?.metrics);
 		this.propMap = propertyMap(config.properties);
 		this.adapter = this.makeAdapter();
 		const views = this.initialViews();
@@ -125,6 +255,9 @@ export class GridStore<TRecord = any> {
 			loading: false,
 			error: null,
 			selection: [],
+			currentRecordId: null,
+			calendarAnchor: Date.now(),
+			renamingColumn: null,
 			activeCell: null,
 			range: null,
 			editing: null,
@@ -151,8 +284,10 @@ export class GridStore<TRecord = any> {
 	mount(): () => void {
 		this.loadStoredViews();
 		this.reload();
+		this.mounted = true;
 		this.unsubscribeSource = this.adapter.subscribe?.((e) => this.onSourceEvent(e)) ?? null;
 		return () => {
+			this.mounted = false;
 			this.abort?.abort();
 			this.unsubscribeSource?.();
 			this.unsubscribeSource = null;
@@ -219,15 +354,29 @@ export class GridStore<TRecord = any> {
 		if (config === this.config) return;
 		const prev = this.config;
 		this.config = config;
-		this.features = resolveFeatures(config.features);
+		this.features = resolveFeatures(config.features, this.deps.capabilities);
+		this.metrics = resolveMetrics(config.chrome?.metrics);
 		let reload = false;
 		if (config.properties !== prev.properties) {
 			this.propMap = propertyMap(config.properties);
+			this.syncViewProperties();
+			reload = true;
+		}
+		// New context values change what context-bound rules ask for.
+		if (
+			config.filterContext !== prev.filterContext &&
+			contextRefsChanged(this.view.filter, prev.filterContext, config.filterContext)
+		) {
 			reload = true;
 		}
 		if (config.source !== prev.source) {
-			if (config.source.kind !== prev.source.kind) {
+			// A new kind, or a method added or taken away: the adapter is built for one shape.
+			if (sourceShape(config.source) !== sourceShape(prev.source)) {
 				this.adapter = this.makeAdapter();
+				if (this.mounted) {
+					this.unsubscribeSource?.();
+					this.unsubscribeSource = this.adapter.subscribe?.((e) => this.onSourceEvent(e)) ?? null;
+				}
 				reload = true;
 			} else if (this.adapter.adopt?.(config.source)) reload = true;
 		}
@@ -246,6 +395,16 @@ export class GridStore<TRecord = any> {
 		}
 		if (reload) this.reload();
 		else this.set({});
+		// A record made current from outside (a link, a search) is brought into view.
+		const current = config.currentRecordId;
+		if (current && current !== prev.currentRecordId) this.revealRecord(current);
+	}
+
+	/** Scroll a loaded record into view without moving the cursor. */
+	revealRecord(id: string): void {
+		const line = this.lineOf({ recordId: id });
+		const key = this.layout.columns[0]?.key;
+		if (line && key) this.scrollHandler?.({ recordId: id, key, lineId: line.id });
 	}
 
 	private makeAdapter(): SourceAdapter<TRecord> {
@@ -270,13 +429,78 @@ export class GridStore<TRecord = any> {
 	getProperty = (key: string): PropertySpec<TRecord> | undefined => this.propMap.get(key);
 
 	private layoutMemo = memo(
-		(props: ViewProperty[], map: Map<string, PropertySpec<TRecord>>, frozen: number): ColumnsLayout<TRecord> =>
-			layoutColumns(props, map, frozen)
+		(
+			props: ViewProperty[],
+			map: Map<string, PropertySpec<TRecord>>,
+			frozen: number,
+			widths: ColumnWidthMetrics,
+			tail: number,
+			space: number | undefined
+		): ColumnsLayout<TRecord> => layoutColumns(props, map, frozen, { widths, tail, space })
 	);
+
+	/** Width the grid view has for its pinned and data columns; flex columns share what is left. */
+	private space: number | undefined;
+
+	/** Called by the grid view as its viewport resizes. Redraws only when a column flexes. */
+	setSpace = (space: number): void => {
+		if (space === this.space) return;
+		this.space = space;
+		if (this.layout.flexible) this.set({});
+	};
+
+	/** `chrome.height: GridHeight.Auto`: the grid is as tall as its rows. */
+	get autoHeight(): boolean {
+		return this.config.chrome?.height === GridHeight.Auto;
+	}
+
+	/** Auto height with no max height: rows scroll with the page, virtualised against its scrolling ancestor. */
+	get pageScroll(): boolean {
+		return this.autoHeight && this.config.chrome?.maxHeight === undefined;
+	}
+
+	/** Leading column with the drag handle and row checkbox; 0 when neither is on. */
+	get gutterWidth(): number {
+		const { rowSelection, rowReorder } = this.features;
+		const used =
+			(rowSelection.enabled && rowSelection.checkboxColumn) || rowReorder || !!this.config.chrome?.rowNumbers;
+		return used ? this.metrics.gutterWidth : 0;
+	}
+
+	/** This view's name for a column (`ViewProperty.label`), else the property's. */
+	columnLabel = (key: string): string => {
+		const label = this.view.properties.find((p) => p.key === key)?.label;
+		return label || String(this.propMap.get(key)?.name ?? key);
+	};
+
+	/** Begin renaming a column in its header (`features.columnRename`). */
+	startColumnRename = (key: string): void => {
+		if (this.features.columnRename) this.set({ renamingColumn: key });
+	};
+
+	/** Commit a header rename: empty or the property's own name clears the label. */
+	finishColumnRename = (key: string, value: string | null): void => {
+		if (this.state.renamingColumn !== key) return;
+		this.set({ renamingColumn: null });
+		if (value === null) return;
+		const name = value.trim();
+		const own = String(this.propMap.get(key)?.name ?? '');
+		this.updateColumn(key, { label: name && name !== own ? name : undefined });
+	};
+
+	/** Rows are numbered from 1 among top-level records; child rows have none. */
+	rowNumber = (lineId: string): number | undefined => this.lineIndexMemo(this.lines).numbers.get(lineId);
 
 	get layout(): ColumnsLayout<TRecord> {
 		const view = this.view;
-		return this.layoutMemo(view.properties, this.propMap, this.features.frozen.enabled ? view.frozenCount : 0);
+		return this.layoutMemo(
+			view.properties,
+			this.propMap,
+			this.features.frozen.enabled ? view.frozenCount : 0,
+			this.metrics.columnWidth,
+			this.features.columnVisibility || this.canCreateProperty ? this.metrics.tailWidth : 0,
+			this.space
+		);
 	}
 
 	private linesMemo = memo(
@@ -285,14 +509,38 @@ export class GridStore<TRecord = any> {
 			groups: GroupInfo[] | null,
 			collapsed: string[] | undefined,
 			addRow: boolean,
-			footers: boolean
+			footers: boolean,
+			expansion: LineExpansion<TRecord> | undefined,
+			lanes: Lanes | null,
+			collapsedLanes: string[] | undefined
 		): Line<TRecord>[] => {
 			const getId = this.adapter.getId;
-			if (!groups) return buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow });
-			const byGroup = new Map(Object.entries(buckets).map(([id, b]) => [id, b.records]));
-			return buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers });
+			const byGroup = groups ? new Map(Object.entries(buckets).map(([id, b]) => [id, b.records])) : undefined;
+			if (byGroup && lanes) {
+				// Board lanes: each column lists its cards lane by lane, as drawn, without collapsed lanes.
+				const rank = new Map(lanes.lanes.map((lane, i) => [lane.id, i]));
+				const hidden = new Set(collapsedLanes ?? []);
+				const laneRank = (r: TRecord) => rank.get(lanes.laneOf.get(getId(r))!) ?? -1;
+				for (const [id, records] of byGroup) {
+					const kept = records.filter((r) => laneRank(r) !== -1 && !hidden.has(lanes.laneOf.get(getId(r))!));
+					byGroup.set(
+						id,
+						kept
+							.map((r, i) => ({ r, i, rank: laneRank(r) }))
+							.sort((a, b) => a.rank - b.rank || a.i - b.i)
+							.map((x) => x.r)
+					);
+				}
+			}
+			const built = groups
+				? buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers, expansion })
+				: buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow, expansion });
+			// Unchanged lines keep their objects, so only the rows of changed records draw again.
+			this.lastLines = keepLines(this.lastLines, built);
+			return this.lastLines;
 		}
 	);
+	private lastLines: Line<TRecord>[] = [];
 
 	get lines(): Line<TRecord>[] {
 		const s = this.state;
@@ -301,9 +549,127 @@ export class GridStore<TRecord = any> {
 			s.groups,
 			this.view.groupBy?.collapsed,
 			this.canCreate,
-			this.features.aggregates && this.features.grouping.footers && this.view.kind === ViewKind.Grid
+			this.features.aggregates && this.features.grouping.footers && this.view.kind === ViewKind.Grid,
+			this.expansionMemo(this.config.views?.expansion, this.view.expanded, this.canExpandRows),
+			this.lanes,
+			this.view.groupBy?.collapsedLanes
 		);
 	}
+
+	/** The board's lane property (`GroupByState.laneKey`), when it has one it can use. */
+	get laneProperty(): PropertySpec<TRecord> | undefined {
+		const groupBy = this.view.groupBy;
+		const key = groupBy?.laneKey;
+		const { grouping } = this.features;
+		if (!key || key === groupBy.key || this.view.kind !== ViewKind.Board || !grouping.lanes || !this.state.groups)
+			return undefined;
+		const property = this.propMap.get(key);
+		return property && canLane(property, grouping.allowedKinds) ? property : undefined;
+	}
+
+	private lanesMemo = memo(
+		(
+			buckets: Record<string, Bucket<TRecord>>,
+			property: PropertySpec<TRecord> | undefined,
+			groupBy: GroupByState | undefined,
+			showEmpty: boolean
+		): Lanes | null =>
+			property
+				? laneGroups(
+						Object.values(buckets).flatMap((b) => b.records),
+						property,
+						this.adapter.getId,
+						groupBy,
+						{ ctx: this.ctx, showEmpty }
+					)
+				: null
+	);
+
+	/** Board lanes over the loaded records, or null without a lane property. */
+	get lanes(): Lanes | null {
+		return this.lanesMemo(
+			this.state.buckets,
+			this.laneProperty,
+			this.view.groupBy,
+			this.features.grouping.showEmpty
+		);
+	}
+
+	/** The lane a loaded record sits in, when the board has lanes. */
+	laneOf = (recordId: string): string | undefined => this.lanes?.laneOf.get(recordId);
+
+	/** Split the board into lanes by a property, or (undefined) stop. */
+	setLane = (key: string | undefined): void => {
+		const groupBy = this.view.groupBy;
+		if (!groupBy || !this.features.grouping.lanes) return;
+		const property = key ? this.propMap.get(key) : undefined;
+		if (key && (key === groupBy.key || !property || !canLane(property, this.features.grouping.allowedKinds)))
+			return;
+		this.updateView({ groupBy: { ...groupBy, laneKey: key, collapsedLanes: [] } });
+	};
+
+	toggleLane = (laneId: string): void => {
+		const groupBy = this.view.groupBy;
+		if (!groupBy) return;
+		const collapsed = groupBy.collapsedLanes ?? [];
+		this.updateView({
+			groupBy: {
+				...groupBy,
+				collapsedLanes: collapsed.includes(laneId)
+					? collapsed.filter((id) => id !== laneId)
+					: [...collapsed, laneId],
+			},
+		});
+	};
+
+	/** Rows open in place: the feature is on, the config says how, and the layout draws rows. */
+	get canExpandRows(): boolean {
+		const config = this.config.views?.expansion;
+		return (
+			this.features.rowExpansion &&
+			!!(config?.render || config?.getChildren) &&
+			(this.view.kind === ViewKind.Grid || this.view.kind === ViewKind.List)
+		);
+	}
+
+	private expansionMemo = memo(
+		(
+			config: ExpansionConfig<TRecord> | undefined,
+			expanded: string[] | undefined,
+			enabled: boolean
+		): LineExpansion<TRecord> | undefined => {
+			if (!enabled || !config) return undefined;
+			const { render, getChildren, canExpand } = config;
+			const children = getChildren && ((record: TRecord) => getChildren(record, this.ctx));
+			return {
+				expanded: new Set(expanded ?? []),
+				detail: !!render,
+				children,
+				canExpand: canExpand
+					? (record) => canExpand(record, this.ctx)
+					: render
+						? () => true
+						: (record) => children!(record).length > 0,
+			};
+		}
+	);
+
+	/** Shown only as a child row (`views.expansion.getChildren`). */
+	isChildRecord(recordId: string): boolean {
+		return !!this.lineIndexMemo(this.lines).firstOfRecord.get(recordId)?.depth;
+	}
+
+	isExpanded = (recordId: string): boolean => !!this.view.expanded?.includes(recordId);
+
+	/** Open or close a record in place; `open` omitted toggles. */
+	toggleExpanded = (recordId: string, open?: boolean): void => {
+		if (!this.canExpandRows) return;
+		const expanded = this.view.expanded ?? [];
+		const isOpen = expanded.includes(recordId);
+		const next = open ?? !isOpen;
+		if (next === isOpen) return;
+		this.updateView({ expanded: next ? [...expanded, recordId] : expanded.filter((id) => id !== recordId) });
+	};
 
 	private navMemo = memo(
 		(lines: Line<TRecord>[], layout: ColumnsLayout<TRecord>): NavGrid => ({
@@ -320,11 +686,13 @@ export class GridStore<TRecord = any> {
 	private lineIndexMemo = memo((lines: Line<TRecord>[]) => {
 		const byId = new Map<string, RecordLine<TRecord>>();
 		const firstOfRecord = new Map<string, RecordLine<TRecord>>();
+		const numbers = new Map<string, number>();
 		for (const line of recordLines(lines)) {
 			byId.set(line.id, line);
 			if (!firstOfRecord.has(line.recordId)) firstOfRecord.set(line.recordId, line);
+			if (!line.depth) numbers.set(line.id, numbers.size + 1);
 		}
-		return { byId, firstOfRecord };
+		return { byId, firstOfRecord, numbers };
 	});
 
 	lineOf(cell: { recordId: string; lineId?: string }): RecordLine<TRecord> | undefined {
@@ -393,6 +761,17 @@ export class GridStore<TRecord = any> {
 		return this.features.grouping.enabled && !!this.adapter.groups;
 	}
 
+	/** An event target inside a control the host put in a cell or card (`features.interactiveContent`). */
+	isInteractive = (target: EventTarget | null, within?: Element | null): boolean => {
+		const { enabled, selector } = this.features.interactiveContent;
+		return enabled && isInteractive(target, selector, within ?? this.root);
+	};
+
+	/** Row height of the active view, or the configured one when users cannot change it. */
+	get rowHeight(): RowHeight {
+		return this.features.rowHeight.enabled ? this.view.rowHeight : this.features.rowHeight.default;
+	}
+
 	get canAggregate(): boolean {
 		return this.features.aggregates && (this.adapter.sync || !!this.adapter.aggregate);
 	}
@@ -401,6 +780,8 @@ export class GridStore<TRecord = any> {
 		const property = this.propMap.get(key);
 		if (!property || !this.features.editing || !this.adapter.update) return false;
 		if (editorKindOf(property, this.config.menus) === EditorKind.None) return false;
+		// Child rows are the host's to show, not the source's to write.
+		if (this.isChildRecord(this.adapter.getId(record))) return false;
 		const ro = property.readonly;
 		return !(typeof ro === 'function' ? (ro as (r: TRecord) => boolean)(record) : ro);
 	};
@@ -412,6 +793,7 @@ export class GridStore<TRecord = any> {
 			frozenCount: this.features.frozen.count,
 			frozenMax: this.features.frozen.max,
 			rowHeight: this.features.rowHeight.default,
+			columnWidths: this.metrics.columnWidth,
 		};
 	}
 
@@ -449,14 +831,24 @@ export class GridStore<TRecord = any> {
 		}
 	}
 
-	/** Charts and graphs draw every record at once: they ignore grouping. */
+	/** Charts, graphs and calendars draw every record at once: they ignore grouping. */
 	isFlat(view: ViewState = this.view): boolean {
-		return view.kind === ViewKind.Chart || view.kind === ViewKind.Graph;
+		return (
+			view.kind === ViewKind.Chart ||
+			view.kind === ViewKind.Graph ||
+			view.kind === ViewKind.Calendar ||
+			view.kind === ViewKind.Timeline
+		);
 	}
 
-	/** True while some records of the view are not loaded yet (remote sources). */
+	/** True while some records of the view are not loaded yet (remote and paged store sources). */
 	get hasMore(): boolean {
 		return Object.values(this.state.buckets).some((b) => b.hasMore);
+	}
+
+	/** The source hands records over in pages, so the layouts ask for more as they scroll. */
+	get paged(): boolean {
+		return !this.adapter.sync || !!this.adapter.more;
 	}
 
 	private queryChanged(a: ViewState, b: ViewState): boolean {
@@ -466,7 +858,14 @@ export class GridStore<TRecord = any> {
 			a.filter !== b.filter ||
 			a.sorts !== b.sorts ||
 			a.groupBy?.key !== b.groupBy?.key ||
-			a.manualOrder !== b.manualOrder
+			a.groupBy?.dateBucket !== b.groupBy?.dateBucket ||
+			a.manualOrder !== b.manualOrder ||
+			(b.kind === ViewKind.Calendar &&
+				(a.kind !== b.kind ||
+					a.calendar?.dateKey !== b.calendar?.dateKey ||
+					a.calendar?.endKey !== b.calendar?.endKey ||
+					a.calendar?.range !== b.calendar?.range ||
+					a.calendar?.weekStart !== b.calendar?.weekStart))
 		);
 	}
 
@@ -491,7 +890,8 @@ export class GridStore<TRecord = any> {
 			if (
 				before.filter !== after.filter ||
 				before.sorts !== after.sorts ||
-				before.groupBy?.key !== after.groupBy?.key
+				before.groupBy?.key !== after.groupBy?.key ||
+				before.groupBy?.dateBucket !== after.groupBy?.dateBucket
 			) {
 				this.state = { ...this.state, scrollRev: this.state.scrollRev + 1 };
 			}
@@ -519,11 +919,24 @@ export class GridStore<TRecord = any> {
 	get viewKinds(): ViewKind[] {
 		return this.features.views.kinds.filter((kind) => {
 			if (kind === ViewKind.Board) return this.groupable.length > 0;
-			if (kind === ViewKind.Custom) return !!this.config.views?.custom;
+			if (kind === ViewKind.Custom) return this.customViews.length > 0;
 			if (kind === ViewKind.Chart) return chartCategoryProperties(this.config.properties).length > 0;
 			if (kind === ViewKind.Graph) return graphLinkProperties(this.config.properties).length > 0;
+			if (kind === ViewKind.Calendar || kind === ViewKind.Timeline)
+				return calendarProperties(this.config.properties).length > 0;
 			return true;
 		});
+	}
+
+	/** The host's layouts (`views.custom`), in order. */
+	get customViews(): CustomViewEntry<TRecord>[] {
+		return this.customMemo(this.config.views?.custom);
+	}
+	private customMemo = memo(customViews<TRecord>);
+
+	/** The custom layout of a view; undefined when it is not a custom view or there is none. */
+	customViewOf(view: ViewState = this.view): CustomViewEntry<TRecord> | undefined {
+		return view.kind === ViewKind.Custom ? customViewOf(view, this.customViews) : undefined;
 	}
 
 	/** Properties the view can be grouped by; empty when grouping is off or unsupported. */
@@ -532,10 +945,13 @@ export class GridStore<TRecord = any> {
 		return this.config.properties.filter((p) => canGroupBy(p, this.features.grouping.allowedKinds));
 	}
 
-	setViewKind = (kind: ViewKind, viewId: string = this.view.id): void => {
+	/** Switch a view's layout; `customId` picks one of `views.custom` for `ViewKind.Custom`. */
+	setViewKind = (kind: ViewKind, viewId: string = this.view.id, customId?: string): void => {
 		const view = this.state.views.find((v) => v.id === viewId);
-		if (!view || view.kind === kind || !this.viewKinds.includes(kind)) return;
-		const patch: Partial<ViewState> = { kind };
+		if (!view || !this.viewKinds.includes(kind)) return;
+		const custom = kind === ViewKind.Custom ? customViewOf({ customId }, this.customViews)?.id : undefined;
+		if (view.kind === kind && view.customId === custom) return;
+		const patch: Partial<ViewState> = { kind, customId: custom };
 		// A board is its groups: start from the first groupable property rather than an empty screen.
 		if (kind === ViewKind.Board && !view.groupBy) {
 			patch.groupBy = { key: this.groupable[0]!.key, collapsed: [], hidden: [], order: [] };
@@ -589,12 +1005,102 @@ export class GridStore<TRecord = any> {
 		if (from !== -1) this.commitViews(arrayMove(this.state.views, from, toIndex));
 	};
 
+	// ── Properties ──────────────────────────────────────────────────────
+
+	/** A property the user just added, to show once `properties` has it. */
+	private pendingColumn: { key: string; afterKey?: string; viewId: string } | null = null;
+
+	get canCreateProperty(): boolean {
+		return this.features.propertyEditing.enabled && !!this.config.lifecycle?.onPropertyCreate;
+	}
+
+	canChangePropertyKind(key: string): boolean {
+		const property = this.propMap.get(key);
+		return (
+			!!property &&
+			property.kind !== PropertyKind.Custom &&
+			this.features.propertyEditing.enabled &&
+			!!this.config.lifecycle?.onPropertyChangeKind
+		);
+	}
+
+	/** The primary property stays: every record needs a title. */
+	canDeleteProperty(key: string): boolean {
+		const property = this.propMap.get(key);
+		return (
+			!!property &&
+			!property.primary &&
+			this.features.propertyEditing.enabled &&
+			!!this.config.lifecycle?.onPropertyDelete
+		);
+	}
+
+	/** Ask the host for a new property, and show it after `afterKey` in this view. */
+	createProperty = async (request: PropertyCreateRequest): Promise<void> => {
+		const hook = this.config.lifecycle?.onPropertyCreate;
+		if (!hook || !this.canCreateProperty) return;
+		const viewId = this.view.id;
+		try {
+			const key = await hook(request, this.ctx);
+			if (!key) return;
+			this.pendingColumn = { key, afterKey: request.afterKey, viewId };
+			// The host may already have passed the new properties in.
+			if (this.propMap.has(key)) this.syncViewProperties();
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	changePropertyKind = async (key: string, kind: PropertyKind): Promise<void> => {
+		if (!this.canChangePropertyKind(key) || this.propMap.get(key)!.kind === kind) return;
+		try {
+			await this.config.lifecycle!.onPropertyChangeKind!(key, kind, this.ctx);
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	deleteProperty = async (key: string): Promise<void> => {
+		if (!this.canDeleteProperty(key)) return;
+		try {
+			await this.config.lifecycle!.onPropertyDelete!(key, this.ctx);
+		} catch (error) {
+			this.reportError(error);
+		}
+	};
+
+	/**
+	 * Bring every view's columns in line with `properties`: new ones join the
+	 * end (hidden in a view that lists its own), removed ones leave. A property
+	 * the user just added shows in the view it came from, after its anchor.
+	 */
+	private syncViewProperties(): void {
+		const pending = this.pendingColumn && this.propMap.has(this.pendingColumn.key) ? this.pendingColumn : null;
+		if (pending) this.pendingColumn = null;
+		let changed = false;
+		const views = this.state.views.map((view) => {
+			let properties = normalizeProperties(view.properties, this.config.properties, this.metrics.columnWidth);
+			if (pending?.viewId === view.id) {
+				const entry = properties.find((p) => p.key === pending.key);
+				if (entry) {
+					properties = properties.filter((p) => p.key !== pending.key);
+					const after = pending.afterKey ? properties.findIndex((p) => p.key === pending.afterKey) : -1;
+					properties.splice(after === -1 ? properties.length : after + 1, 0, { ...entry, visible: true });
+				}
+			}
+			if (JSON.stringify(properties) === JSON.stringify(view.properties)) return view;
+			changed = true;
+			return { ...view, properties };
+		});
+		if (changed) this.commitViews(views);
+	}
+
 	// ── Columns ─────────────────────────────────────────────────────────
 
 	updateColumn = (key: string, patch: Partial<ViewProperty>): void => {
 		const property = this.propMap.get(key);
 		const next = { ...patch };
-		if (next.width !== undefined) next.width = clampWidth(next.width, property);
+		if (next.width !== undefined) next.width = clampWidth(next.width, property, this.metrics.columnWidth);
 		if (property?.primary) next.visible = true;
 		this.updateView({ properties: this.view.properties.map((p) => (p.key === key ? { ...p, ...next, key } : p)) });
 		if (patch.visible !== undefined) this.track(AnalyticsEventKind.ColumnToggle, { key });
@@ -627,15 +1133,74 @@ export class GridStore<TRecord = any> {
 		this.track(AnalyticsEventKind.FilterChange);
 	};
 
+	/** The grid view shows its filter row. */
+	get filterRowVisible(): boolean {
+		const { filterRow } = this.features;
+		const view = this.view;
+		return filterRow.enabled && view.kind === ViewKind.Grid && (view.filterRow ?? filterRow.visible);
+	}
+
+	showFilterRow = (visible = !this.filterRowVisible): void => {
+		this.updateView({ filterRow: visible });
+	};
+
+	/** Condition the filter-row input of a column writes, or null when the column has none. */
+	filterRowCondition(key: string): FilterCondition | null {
+		const property = this.getProperty(key);
+		if (!property || !isOffered(property)) return null;
+		return filterRowCondition(property, this.features.filterRow.conditions);
+	}
+
+	/** Text a column's filter-row input shows: the value of its rule in the view's filter. */
+	filterRowValue(key: string): string {
+		const condition = this.filterRowCondition(key);
+		const rule = condition ? filterRowRule(this.view.filter, key, condition) : undefined;
+		return rule?.value === undefined || rule.value === null ? '' : String(rule.value);
+	}
+
+	setFilterRowValue = (key: string, value: string): void => {
+		const condition = this.filterRowCondition(key);
+		if (!condition) return;
+		const filter = setFilterRowValue(this.view.filter, key, condition, value, () => uid('rule'));
+		if (filter !== this.view.filter) this.setFilter(filter);
+	};
+
 	setSorts = (sorts: SortRule[]): void => {
 		this.updateView({ sorts });
 		this.track(AnalyticsEventKind.SortChange);
 	};
 
+	/** True when a click on this column's header sorts it (`features.sorting.headerClick`). */
+	sortsOnHeaderClick = (key: string): boolean => {
+		const { sorting } = this.features;
+		const property = this.propMap.get(key);
+		return sorting.enabled && sorting.headerClick === HeaderClick.Sort && !!property && property.sort !== false;
+	};
+
+	/** A header click: the next step of `features.sorting.cycle`. `append` keeps the other sorts. */
+	sortByHeader = (key: string, append = false): void => {
+		if (!this.sortsOnHeaderClick(key)) return;
+		const { sorting } = this.features;
+		this.setSorts(
+			nextHeaderSort(this.view.sorts, key, {
+				cycle: sorting.cycle,
+				append: append && sorting.multi,
+				empty: EmptyPlacement.End,
+				id: () => uid('sort'),
+			})
+		);
+	};
+
 	setGroupBy = (key: string | undefined): void => {
 		const property = key ? this.propMap.get(key) : undefined;
 		if (key && (!property || !this.canGroup || !canGroupBy(property, this.features.grouping.allowedKinds))) return;
-		this.updateView({ groupBy: key ? { key, collapsed: [], hidden: [], order: [] } : undefined });
+		// The order mode is the view's; the date bucket belongs to the property it was chosen for.
+		// The view's own choices carry over: order mode, empty groups, and lanes by another property.
+		const { orderMode, hideEmpty, laneKey } = this.view.groupBy ?? {};
+		const lane = laneKey && laneKey !== key ? { laneKey, collapsedLanes: [] } : {};
+		this.updateView({
+			groupBy: key ? { key, collapsed: [], hidden: [], order: [], orderMode, hideEmpty, ...lane } : undefined,
+		});
 		this.track(AnalyticsEventKind.GroupChange, { key });
 	};
 
@@ -648,25 +1213,374 @@ export class GridStore<TRecord = any> {
 		this.updateView({ groupBy: { ...groupBy, collapsed } });
 	};
 
+	/** Date bucket and group order of the grouped view; ignored when it is not grouped. */
+	setGroupOptions = (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode' | 'hideEmpty'>>): void => {
+		const { groupBy } = this.view;
+		if (!groupBy) return;
+		const { grouping } = this.features;
+		if (patch.dateBucket !== undefined && !grouping.dateBuckets.includes(patch.dateBucket)) return;
+		if (patch.orderMode !== undefined && !grouping.orders.includes(patch.orderMode)) return;
+		// Other buckets are other groups: what was collapsed, hidden or moved no longer exists.
+		const regroup = patch.dateBucket !== undefined && patch.dateBucket !== groupBy.dateBucket;
+		this.updateView({
+			groupBy: { ...groupBy, ...patch, ...(regroup ? { collapsed: [], hidden: [], order: [] } : {}) },
+		});
+	};
+
 	setSearch = (search: string): void => {
 		if (search === this.state.search) return;
 		this.state = { ...this.state, search, scrollRev: this.state.scrollRev + 1 };
 		this.reload();
 	};
 
+	/** The view's filter with `FilterRefKind.Context` refs replaced by `GridConfig.filterContext` values. */
+	private resolvedFilterMemo = memo(resolveContextRefs);
+
+	private get resolvedFilter(): FilterGroup {
+		return this.resolvedFilterMemo(this.view.filter, this.config.filterContext);
+	}
+
 	private baseQuery(): GridQuery {
 		const view = this.view;
 		const grouped = this.canGroup && !this.isFlat(view) && view.groupBy && this.propMap.has(view.groupBy.key);
+		const filter = this.features.filtering.enabled ? this.resolvedFilter : { ...view.filter, rules: [] };
 		return {
-			filter: this.features.filtering.enabled ? view.filter : { ...view.filter, rules: [] },
+			filter: this.calendarFilter(filter),
 			sorts: this.features.sorting.enabled ? view.sorts : [],
 			search: this.features.search.enabled ? this.state.search : '',
 			groupBy: grouped ? view.groupBy!.key : undefined,
-			manualOrder: view.manualOrder,
+			dateBucket: grouped ? view.groupBy!.dateBucket : undefined,
+			manualOrder: this.adapter.ownsOrder ? undefined : view.manualOrder,
 			offset: 0,
 			limit: this.adapter.pageSize,
 		};
 	}
+
+	/** A calendar asks only for the records its days show: those starting before its end and ending in it or later. */
+	private calendarFilter(filter: FilterGroup): FilterGroup {
+		const date = this.calendarDateProperty;
+		if (this.view.kind !== ViewKind.Calendar || !date) return filter;
+		const { from, to } = this.calendarWindow;
+		const end = this.calendarEndProperty;
+		const rule = (key: string, condition: FilterCondition, day: Date) => ({
+			id: `fg-calendar-${key}-${condition}`,
+			key,
+			condition,
+			value: dayValue(day),
+		});
+		const startsBefore = rule(date.key, FilterCondition.Less, to);
+		const reaches = rule(date.key, FilterCondition.GreaterOrEqual, from);
+		return {
+			id: 'fg-calendar',
+			operator: FilterOperator.And,
+			rules: [
+				...(filter.rules.length ? [filter] : []),
+				startsBefore,
+				end
+					? {
+							id: 'fg-calendar-reach',
+							operator: FilterOperator.Or,
+							rules: [reaches, rule(end.key, FilterCondition.GreaterOrEqual, from)],
+						}
+					: reaches,
+			],
+		};
+	}
+
+	// ── Calendar ────────────────────────────────────────────────────────
+
+	/** The view's calendar options, defaults filled in. */
+	get calendar(): CalendarState {
+		return this.view.calendar ?? normalizeCalendar(undefined, this.config.properties);
+	}
+
+	get calendarDateProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.calendar.dateKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	get calendarEndProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.calendar.endKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** 0 = Sunday … 6 = Saturday: the view's choice, else the date property's, else Monday. */
+	get calendarWeekStart(): number {
+		const date = this.calendarDateProperty as (PropertySpec & { weekStart?: number }) | undefined;
+		return this.calendar.weekStart ?? date?.weekStart ?? 1;
+	}
+
+	/** Locale the calendar writes dates in: the date property's, like its cells. */
+	get calendarLocale(): string | undefined {
+		return (this.calendarDateProperty as { locale?: string } | undefined)?.locale;
+	}
+
+	/** Ranges the header offers (`views.calendar.ranges`). */
+	get calendarRanges(): CalendarRange[] {
+		return this.config.views?.calendar?.ranges ?? Object.values(CalendarRange);
+	}
+
+	get agendaDays(): number {
+		return Math.max(1, this.config.views?.calendar?.agendaDays ?? 30);
+	}
+
+	private windowMemo = memo(
+		(range: CalendarRange, anchor: number, weekStart: number, agendaDays: number): CalendarWindow =>
+			calendarWindow(range, new Date(anchor), weekStart, agendaDays)
+	);
+
+	/** The days the calendar shows. */
+	get calendarWindow(): CalendarWindow {
+		return this.windowMemo(this.calendar.range, this.state.calendarAnchor, this.calendarWeekStart, this.agendaDays);
+	}
+
+	private spansMemo = memo(
+		(
+			records: TRecord[],
+			date: PropertySpec<TRecord> | undefined,
+			end: PropertySpec<TRecord> | undefined
+		): Array<{ item: TRecord; span: DaySpan }> =>
+			date
+				? records.flatMap((record) => {
+						const span = spanOf(getValue(record, date), end ? getValue(record, end) : undefined);
+						return span ? [{ item: record, span }] : [];
+					})
+				: []
+	);
+
+	/** Loaded records with the days they cover, for the calendar. */
+	get calendarSpans(): Array<{ item: TRecord; span: DaySpan }> {
+		return this.spansMemo(this.records, this.calendarDateProperty, this.calendarEndProperty);
+	}
+
+	/** Records covering a day, in load order. */
+	recordsOnDay = (day: Date): TRecord[] =>
+		this.calendarSpans
+			.filter(({ span }) => daysBetween(span.start, day) >= 0 && daysBetween(day, span.end) >= 0)
+			.map(({ item }) => item);
+
+	/** Show the range around another day. */
+	setCalendarAnchor = (day: Date): void => {
+		if (day.getTime() === this.state.calendarAnchor) return;
+		this.state = { ...this.state, calendarAnchor: day.getTime() };
+		if (this.view.kind === ViewKind.Calendar) this.reload();
+		else this.set({});
+	};
+
+	/** Show the previous (-1) or next (+1) range. */
+	stepCalendar = (step: number): void =>
+		this.setCalendarAnchor(
+			stepAnchor(this.calendar.range, new Date(this.state.calendarAnchor), step, this.agendaDays)
+		);
+
+	setCalendar = (patch: Partial<CalendarState>): void => {
+		this.updateView({ calendar: normalizeCalendar({ ...this.calendar, ...patch }, this.config.properties) });
+	};
+
+	/** The record's start, and its end if the view has one, may change. */
+	canMoveOnCalendar(record: TRecord): boolean {
+		const date = this.calendarDateProperty;
+		const end = this.calendarEndProperty;
+		return !!date && this.canEdit(record, date.key) && (!end || this.canEdit(record, end.key));
+	}
+
+	/** Move a record by whole days, its end with it, so it keeps its length. */
+	moveOnCalendar = (recordId: string, days: number): void => {
+		const record = this.getRecord(recordId);
+		if (!record || !this.canMoveOnCalendar(record)) return;
+		this.shiftDates(recordId, this.calendarDateProperty, this.calendarEndProperty, days, days);
+	};
+
+	/**
+	 * Shift a record's start and end values by whole days, each in its own
+	 * format and keeping its time. An empty end starts from the start's
+	 * value; when only the start moves, an empty end stays empty.
+	 */
+	private shiftDates(
+		recordId: string,
+		start: PropertySpec<TRecord> | undefined,
+		end: PropertySpec<TRecord> | undefined,
+		startDays: number,
+		endDays: number
+	): void {
+		const record = this.getRecord(recordId);
+		if (!record || !start || (!startDays && !endDays)) return;
+		const from = getValue(record, start);
+		const changes: Record<string, unknown> = {};
+		if (startDays) changes[start.key] = shiftDateValue(from, startDays);
+		if (end && endDays) {
+			const value = getValue(record, end);
+			changes[end.key] = shiftDateValue(isEmptyValue(value, end) ? from : value, endDays);
+		}
+		this.updateRecords([{ id: recordId, changes: changes as Partial<TRecord> }]);
+	}
+
+	// ── Timeline ────────────────────────────────────────────────────────
+
+	/** The view's timeline options, defaults filled in. */
+	get timeline(): TimelineState {
+		return this.view.timeline ?? normalizeTimeline(undefined, this.config.properties);
+	}
+
+	get timelineStartProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.startKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	get timelineEndProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.endKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** The property the rows are split by, when lanes are on and its kind may group. */
+	get timelineLaneProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.laneKey;
+		const { grouping } = this.features;
+		if (!key || !grouping.enabled || !grouping.lanes) return undefined;
+		const property = this.propMap.get(key);
+		return property && canLane(property, grouping.allowedKinds) ? property : undefined;
+	}
+
+	setTimeline = (patch: Partial<TimelineState>): void => {
+		this.updateView({ timeline: normalizeTimeline({ ...this.timeline, ...patch }, this.config.properties) });
+	};
+
+	/** Property whose first option colours a record's bar, if any. */
+	get timelineColorProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.colorKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** Property naming the records a record waits for, if any. */
+	get timelineDependencyProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.dependencyKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** Option id → colour, of the colour property. */
+	private timelineColorsMemo = memo((property: PropertySpec<TRecord> | undefined) => {
+		const out = new Map<string, string | undefined>();
+		if (property) for (const option of resolveOptions(property, this.ctx)) out.set(option.id, option.color);
+		return out;
+	});
+
+	/** The colour of a record's bar: its colour option's, else none. */
+	timelineColor(record: TRecord): string | undefined {
+		const property = this.timelineColorProperty;
+		if (!property) return undefined;
+		const id = toIdList(getValue(record, property))[0];
+		return id === undefined ? undefined : this.timelineColorsMemo(property).get(id);
+	}
+
+	/** Ids of the records a record waits for. */
+	timelineDependencies(record: TRecord): string[] {
+		const property = this.timelineDependencyProperty;
+		return property ? toIdList(getValue(record, property)) : [];
+	}
+
+	/** Scales the header offers (`views.timeline.scales`). */
+	get timelineScales(): TimelineScale[] {
+		return this.config.views?.timeline?.scales ?? Object.values(TimelineScale);
+	}
+
+	private timelineMemo = memo(
+		(
+			records: TRecord[],
+			start: PropertySpec<TRecord> | undefined,
+			end: PropertySpec<TRecord> | undefined,
+			lane: PropertySpec<TRecord> | undefined,
+			scale: TimelineScale,
+			weekStart: number
+		): TimelineModel<TRecord> => {
+			const spanOfRecord = (record: TRecord) =>
+				start ? spanOf(getValue(record, start), end ? getValue(record, end) : undefined) : null;
+			const rows: TimelineRow<TRecord>[] = [];
+			const spans = new Map<string, DaySpan>();
+			const add = (record: TRecord) => {
+				const span = spanOfRecord(record);
+				if (span) spans.set(this.adapter.getId(record), span);
+				rows.push({ kind: LineKind.Record, record, span });
+			};
+			if (lane) {
+				const { lanes, laneOf } = laneGroups(records, lane, this.adapter.getId, undefined, {
+					ctx: this.ctx,
+					showEmpty: false,
+				});
+				for (const group of lanes) {
+					rows.push({ kind: LineKind.GroupHeader, group });
+					for (const record of records) if (laneOf.get(this.adapter.getId(record)) === group.id) add(record);
+				}
+			} else for (const record of records) add(record);
+			const axis = timelineAxis([...spans.values()], scale, { weekStart });
+			return { rows, spans, axis };
+		}
+	);
+
+	/** Rows, record spans and the time axis of the timeline, over the loaded records. */
+	get timelineModel(): TimelineModel<TRecord> {
+		const start = this.timelineStartProperty;
+		const weekStart = (start as { weekStart?: number } | undefined)?.weekStart ?? 1;
+		return this.timelineMemo(
+			this.records,
+			start,
+			this.timelineEndProperty,
+			this.timelineLaneProperty,
+			this.timeline.scale,
+			weekStart
+		);
+	}
+
+	/** The record's start may change; for its end to move too, the end must as well. */
+	canMoveOnTimeline(record: TRecord, edge: TimelineEdge): boolean {
+		const start = this.timelineStartProperty;
+		const end = this.timelineEndProperty;
+		if (!start) return false;
+		const startOk = this.canEdit(record, start.key);
+		const endOk = !!end && this.canEdit(record, end.key);
+		switch (edge) {
+			case TimelineEdge.Start:
+				return startOk && !!end;
+			case TimelineEdge.End:
+				return endOk;
+			default:
+				return startOk && (!end || endOk);
+		}
+	}
+
+	/** Move a bar by days, or one of its ends; an end never passes the other. */
+	moveOnTimeline = (recordId: string, edge: TimelineEdge, days: number): void => {
+		const record = this.getRecord(recordId);
+		const span = this.timelineModel.spans.get(recordId);
+		if (!record || !span || !days || !this.canMoveOnTimeline(record, edge)) return;
+		const next = draggedSpan(span, edge, days);
+		const start = this.timelineStartProperty;
+		const end = this.timelineEndProperty;
+		this.shiftDates(
+			recordId,
+			start,
+			end,
+			daysBetween(span.start, next.start),
+			end ? daysBetween(span.end, next.end) : 0
+		);
+	};
+
+	/** A new record on a day. */
+	createOnDay = (day: Date): Promise<TRecord | undefined> => {
+		const date = this.calendarDateProperty;
+		return this.createRecord(date ? ({ [date.key]: dayValue(day) } as Partial<TRecord>) : {});
+	};
+
+	/** A click on a record in a layout without cells: open it when something opens records, else select it. */
+	activateRecord = (recordId: string): void => {
+		if (this.canOpen) this.openRecord(recordId);
+		else if (this.features.rowSelection.enabled) this.setSelection([recordId]);
+	};
+
+	/** The record's title, as text. */
+	recordTitle = (record: TRecord): string => {
+		const primary = this.primaryKey ? this.propMap.get(this.primaryKey) : undefined;
+		return primary ? formatValue(getValue(record, primary), primary, record, this.ctx) : '';
+	};
 
 	private arrange(groups: GroupInfo[]): GroupInfo[] {
 		return arrangeGroups(groups, this.view.groupBy, this.features.grouping.showEmpty);
@@ -697,6 +1611,8 @@ export class GridStore<TRecord = any> {
 
 		if (adapter.sync) {
 			try {
+				const status = adapter.status?.() ?? {};
+				const hasMore = !!status.hasMore && !!adapter.more;
 				const buckets: Record<string, Bucket<TRecord>> = {};
 				let groups: GroupInfo[] | null = null;
 				if (query.groupBy) {
@@ -707,14 +1623,22 @@ export class GridStore<TRecord = any> {
 							records: TRecord[];
 							total?: number;
 						};
-						buckets[g.id] = { records: res.records, total: res.total, hasMore: false, loading: false };
+						buckets[g.id] = { records: res.records, total: res.total, hasMore, loading: false };
 					}
 				} else {
 					this.rawGroups = null;
 					const res = adapter.query(query, controller.signal) as { records: TRecord[]; total?: number };
-					buckets[UNGROUPED] = { records: res.records, total: res.total, hasMore: false, loading: false };
+					buckets[UNGROUPED] = { records: res.records, total: res.total, hasMore, loading: false };
 				}
-				this.set({ buckets, groups, loading: false, error: null, ...this.pruned(buckets) });
+				// A store that is fetching keeps what it has on screen; "Loading" only while there is nothing to draw.
+				const empty = Object.values(buckets).every((b) => !b.records.length);
+				const kept = keepUnchanged(this.state.buckets, buckets, this.state.groups, groups);
+				this.set({
+					...kept,
+					loading: !!status.loading && empty,
+					error: status.error ?? null,
+					...this.pruned(buckets),
+				});
 			} catch (error) {
 				this.set({ loading: false, error });
 				this.reportError(error);
@@ -783,7 +1707,11 @@ export class GridStore<TRecord = any> {
 
 	loadMore = (groupId: string = UNGROUPED): void => {
 		const { adapter } = this;
-		if (adapter.sync) return;
+		if (adapter.sync) {
+			const status = adapter.status?.();
+			if (status?.hasMore && !status.loading) adapter.more?.();
+			return;
+		}
 		const bucket = this.state.buckets[groupId];
 		if (bucket && (!bucket.hasMore || bucket.loading)) return;
 		const signal = this.abort?.signal ?? new AbortController().signal;
@@ -924,6 +1852,8 @@ export class GridStore<TRecord = any> {
 			this.track(AnalyticsEventKind.CellEdit, { count: patches.length });
 			if (this.adapter.sync) {
 				this.reload();
+				// A store source may answer later; its adapter drops the pending edit by itself.
+				void Promise.resolve(result).catch((error) => this.reportError(error));
 				return;
 			}
 			this.set({ buckets: this.replaceRecords(new Map(patches.map((p) => [p.id, p.next]))) });
@@ -942,17 +1872,20 @@ export class GridStore<TRecord = any> {
 		const view = this.view;
 		const position: InsertPosition = { placement: this.features.inlineCreate.placement, ...at };
 		// Pre-fill so the new record satisfies the active filter and lands in its group.
-		const seed: Record<string, any> = defaultsFromFilter(view.filter, this.propMap);
+		const seed: Record<string, any> = defaultsFromFilter(this.resolvedFilter, this.propMap);
 		const groupProperty = view.groupBy ? this.propMap.get(view.groupBy.key) : undefined;
 		if (groupProperty && position.groupId !== undefined) {
 			seed[groupProperty.key] = groupValue(position.groupId, groupProperty);
 		}
+		const laneProperty = this.laneProperty;
+		if (laneProperty && position.laneId !== undefined)
+			seed[laneProperty.key] = groupValue(position.laneId, laneProperty);
 		try {
 			const record = await create({ ...seed, ...init } as Partial<TRecord>, position);
 			const id = this.adapter.getId(record);
 			if (this.adapter.sync) {
 				// Keep the row where the user put it when the view has a manual order.
-				if (view.manualOrder && !view.sorts.length) {
+				if (!this.adapter.ownsOrder && view.manualOrder && !view.sorts.length) {
 					const before =
 						position.placement === InsertPlacement.Before
 							? (position.anchorId ?? null)
@@ -1033,7 +1966,19 @@ export class GridStore<TRecord = any> {
 	};
 
 	/** `afterId` wins over `beforeId`: place right after that record. */
-	reorderRecords = (ids: string[], beforeId: string | null, groupId?: string, afterId?: string): void => {
+	/**
+	 * Move records in the manual order. With `groupId`, the records move into
+	 * that group; `fromGroupId` is the group they were dragged from, so a
+	 * record listed in several groups (tags) leaves only that one.
+	 */
+	reorderRecords = (
+		ids: string[],
+		beforeId: string | null,
+		groupId?: string,
+		afterId?: string,
+		fromGroupId?: string,
+		laneId?: string
+	): void => {
 		if (!this.canReorder || !ids.length) return;
 		const run = async () => {
 			const ok = await this.config.lifecycle?.onBeforeReorder?.(ids, this.ctx);
@@ -1044,7 +1989,8 @@ export class GridStore<TRecord = any> {
 				...new Set([...(view.manualOrder ?? []), ...recordLines(this.lines).map((l) => l.recordId)]),
 			];
 			const displayed = recordLines(this.lines).map((l) => l.recordId);
-			const base = view.manualOrder?.length ? current : displayed;
+			const ownsOrder = !!this.adapter.ownsOrder;
+			const base = !ownsOrder && view.manualOrder?.length ? current : displayed;
 			let before = beforeId;
 			if (afterId !== undefined) {
 				const rest = base.filter((id) => !ids.includes(id));
@@ -1052,16 +1998,43 @@ export class GridStore<TRecord = any> {
 			}
 			const manualOrder = moveIds(base, ids, before);
 
-			// Dropping into another group changes the grouped property.
+			// Dropping into another group changes the grouped property; into another lane, the lane property.
 			const groupProperty = view.groupBy ? this.propMap.get(view.groupBy.key) : undefined;
-			if (groupProperty && groupId !== undefined) {
-				const changes = ids
-					.filter((id) => {
-						const record = this.getRecord(id);
-						return record && !groupIdsOf(getValue(record, groupProperty), groupProperty).includes(groupId);
-					})
-					.map((id) => ({ id, changes: { [groupProperty.key]: groupValue(groupId, groupProperty) } }));
-				if (changes.length) this.updateRecords(changes);
+			const changes = new Map<string, Record<string, unknown>>();
+			const laneProperty = this.laneProperty;
+			if (laneProperty && laneId !== undefined) {
+				for (const id of ids) {
+					if (this.laneOf(id) !== laneId)
+						changes.set(id, { [laneProperty.key]: groupValue(laneId, laneProperty) });
+				}
+			}
+			if (groupProperty && groupId !== undefined && groupId !== fromGroupId) {
+				const moved = ids.flatMap((id) => {
+					const record = this.getRecord(id);
+					if (!record) return [];
+					const value = getValue(record, groupProperty);
+					// A record outside the source group (another selected one) only joins the target.
+					const ids = groupIdsOf(value, groupProperty, { dateBucket: view.groupBy!.dateBucket });
+					const inSource = fromGroupId !== undefined && ids.includes(fromGroupId);
+					const next = moveToGroup(value, groupProperty, inSource ? fromGroupId : undefined, groupId);
+					if (ids.includes(groupId) && !inSource) return [];
+					return [{ id, next }];
+				});
+				for (const { id, next } of moved) changes.set(id, { ...changes.get(id), [groupProperty.key]: next });
+			}
+			if (changes.size) {
+				this.updateRecords([...changes].map(([id, patch]) => ({ id, changes: patch as Partial<TRecord> })));
+			}
+			if (ownsOrder) {
+				// The store keeps the order: hand the move over and draw what it answers.
+				try {
+					const result = this.adapter.reorder!(ids, before, groupId);
+					this.reload();
+					await result;
+				} catch (error) {
+					this.reportError(error);
+				}
+				return;
 			}
 			this.updateView({ manualOrder });
 			if (!this.adapter.sync) {
@@ -1075,9 +2048,60 @@ export class GridStore<TRecord = any> {
 		void run();
 	};
 
+	/** Opening a record does something: the host opens it, or follows the current record. */
+	get canOpen(): boolean {
+		const { config } = this;
+		return (
+			this.features.rowOpen.enabled &&
+			(!!config.lifecycle?.onRecordOpen ||
+				!!config.lifecycle?.onCurrentRecordChange ||
+				config.currentRecordId !== undefined)
+		);
+	}
+
+	/** A plain click on a row or card opens its record (`RowOpenTrigger.RowClick`). */
+	get opensOnClick(): boolean {
+		return this.canOpen && this.features.rowOpen.trigger === RowOpenTrigger.RowClick;
+	}
+
+	/**
+	 * A right-click on a record: the cursor moves there (unless it is part of
+	 * the selection), then the host's menu or `GridMenu.RowContext` opens.
+	 * Returns whether a menu took the event (it is then default-prevented).
+	 */
+	openRecordMenu = (recordId: string, event: MouseEvent, cell?: CellAddress): boolean => {
+		const { selection } = this.state;
+		const inSelection = selection.includes(recordId);
+		if (cell && !inSelection) this.setActiveCell(cell);
+		const ids = inSelection ? selection : [recordId];
+		const records = ids.flatMap((id) => this.getRecord(id) ?? []);
+		if (this.config.lifecycle?.onRecordContextMenu?.(records, event, this.ctx) === true) {
+			event.preventDefault();
+			return true;
+		}
+		if (this.config.menus?.[GridMenu.RowContext] === false) return false;
+		event.preventDefault();
+		this.openMenu(GridMenu.RowContext, new DOMRect(event.clientX, event.clientY, 0, 0), { recordId });
+		return true;
+	};
+
+	/** Opening makes the record current, then hands it to `onRecordOpen`. */
 	openRecord = (id: string): void => {
 		const record = this.getRecord(id);
-		if (record) this.config.lifecycle?.onRecordOpen?.(record, this.ctx);
+		if (!record) return;
+		this.setCurrentRecord(id);
+		this.config.lifecycle?.onRecordOpen?.(record, this.ctx);
+	};
+
+	get currentRecordId(): string | null {
+		const controlled = this.config.currentRecordId;
+		return controlled !== undefined ? controlled : this.state.currentRecordId;
+	}
+
+	setCurrentRecord = (id: string | null): void => {
+		if (id === this.currentRecordId) return;
+		if (this.config.currentRecordId === undefined) this.set({ currentRecordId: id });
+		this.config.lifecycle?.onCurrentRecordChange?.(id, this.ctx);
 	};
 
 	// ── Selection / focus / editing ─────────────────────────────────────
@@ -1129,6 +2153,8 @@ export class GridStore<TRecord = any> {
 		if (!to) return false;
 		const moved = !from || to.lineId !== this.state.activeCell?.lineId || to.key !== this.state.activeCell?.key;
 		this.setActiveCell(to);
+		// Master/detail: the record beside the grid follows the keyboard from row to row.
+		if (this.opensOnClick) this.setCurrentRecord(to.recordId);
 		return moved;
 	}
 
@@ -1223,6 +2249,9 @@ export class GridStore<TRecord = any> {
 			get selection() {
 				return store.state.selection;
 			},
+			get currentRecordId() {
+				return store.currentRecordId;
+			},
 			get activeCell() {
 				return store.state.activeCell;
 			},
@@ -1268,7 +2297,10 @@ export class GridStore<TRecord = any> {
 			setFilter: store.setFilter,
 			setSorts: store.setSorts,
 			setGroupBy: store.setGroupBy,
+			setGroupOptions: store.setGroupOptions,
 			toggleGroup: store.toggleGroup,
+			setLane: store.setLane,
+			toggleLane: store.toggleLane,
 			setSearch: store.setSearch,
 			refresh: store.refresh,
 			getRecord: store.getRecord,
@@ -1282,6 +2314,7 @@ export class GridStore<TRecord = any> {
 			loadMore: store.loadMore,
 			openRecord: store.openRecord,
 			setSelection: store.setSelection,
+			setCurrentRecord: store.setCurrentRecord,
 			setActiveCell: store.setActiveCell,
 			setRange: store.setRange,
 			startEdit: store.startEdit,

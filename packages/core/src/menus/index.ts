@@ -6,7 +6,15 @@
 import type { MenuConfig } from '@react-fancy-menus/core';
 import { GridMenu } from '../types/enums';
 import type { MenuOverride } from '../types/grid-config';
-import { aggregateMenu, groupMenu, propertyEditMenu, propertyListMenu, rowContextMenu } from './actions';
+import {
+	aggregateMenu,
+	calendarDayMenu,
+	groupMenu,
+	propertyEditMenu,
+	propertyKindMenu,
+	propertyListMenu,
+	rowContextMenu,
+} from './actions';
 import { cellDateMenu } from './date';
 import {
 	cellFileMenu,
@@ -14,6 +22,7 @@ import {
 	cellSelectMenu,
 	filterMenu,
 	filterValueMenu,
+	propertyCreateMenu,
 	sortMenu,
 	viewSettingsMenu,
 } from './editors';
@@ -25,6 +34,8 @@ export const defaultMenus: Record<GridMenu, MenuConfig<any, any, any>> = {
 	[GridMenu.CellDate]: cellDateMenu,
 	[GridMenu.PropertyEdit]: propertyEditMenu,
 	[GridMenu.PropertyList]: propertyListMenu,
+	[GridMenu.PropertyCreate]: propertyCreateMenu,
+	[GridMenu.PropertyKind]: propertyKindMenu,
 	[GridMenu.Filter]: filterMenu,
 	[GridMenu.FilterValue]: filterValueMenu,
 	[GridMenu.Sort]: sortMenu,
@@ -32,6 +43,7 @@ export const defaultMenus: Record<GridMenu, MenuConfig<any, any, any>> = {
 	[GridMenu.Aggregate]: aggregateMenu,
 	[GridMenu.ViewSettings]: viewSettingsMenu,
 	[GridMenu.RowContext]: rowContextMenu,
+	[GridMenu.CalendarDay]: calendarDayMenu,
 };
 
 /** Default menus with overrides applied. Disabled (`false`) menus are left out. */

@@ -2,12 +2,12 @@
  * Read-only cell content. One `switch` on `PropertyKind` (hard rule 3).
  */
 
-import { ArrowSquareOut, Check, Paperclip } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { formatValue, resolveOptions, toIdList } from '../../engine/values';
 import type { GridCtx } from '../../types/context';
-import { PropertyKind } from '../../types/enums';
+import { GridIcon, PropertyKind } from '../../types/enums';
 import type { FileItem, PropertySpec } from '../../types/property';
+import { Glyph } from '../icons';
 import { hrefOf, tagColor } from './util';
 
 export function Tag({ name, color }: { name: string; color?: string }) {
@@ -31,7 +31,9 @@ export function renderCellDisplay<TRecord>(
 		case PropertyKind.Checkbox:
 			return (
 				<span className="fg-check" data-checked={value === true || undefined} aria-hidden="true">
-					{value === true ? <Check size={12} weight="bold" /> : null}
+					{value === true ? (
+						<Glyph icons={ctx.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+					) : null}
 				</span>
 			);
 
@@ -72,7 +74,7 @@ export function renderCellDisplay<TRecord>(
 				<span className="fg-tags">
 					{files.map((file) => (
 						<span key={file.id} className="fg-file">
-							<Paperclip size={12} />
+							<Glyph icons={ctx.config.icons} name={GridIcon.File} size={12} />
 							{file.name}
 						</span>
 					))}
@@ -100,7 +102,7 @@ export function renderCellDisplay<TRecord>(
 							onMouseDown={(e) => e.stopPropagation()}
 							onClick={(e) => e.stopPropagation()}
 						>
-							<ArrowSquareOut size={14} />
+							<Glyph icons={ctx.config.icons} name={GridIcon.ExternalLink} size={14} />
 						</a>
 					) : null}
 				</>

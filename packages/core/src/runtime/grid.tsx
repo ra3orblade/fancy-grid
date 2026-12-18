@@ -5,16 +5,23 @@
 
 import { useMenu } from '@react-fancy-menus/core/runtime';
 import clsx from 'clsx';
-import { type CSSProperties, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+	type CSSProperties,
+	type ComponentType,
+	Suspense,
+	createElement,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from 'react';
 import { MENU_GROUP, gridMenus } from '../menus';
-import { GridMenu, ViewKind } from '../types/enums';
+import { GridHeight, GridMenu, ViewKind } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
-import { BoardView } from './board-view';
-import { ChartView } from './chart-view';
-import { GalleryView } from './gallery-view';
-import { GridView } from './grid-view';
-import { StoreContext, useStoreState } from './hooks';
-import { ListView } from './list-view';
+import { DragContext, type DragModule, NO_DRAG } from './drag';
+import type { GridCapabilities } from './features';
+import { StoreContext, useGridSelector, useStoreState } from './hooks';
+import { metricsTokens } from './metrics';
 import { GridStore, type StoreDeps, registerStore } from './store';
 import { FilterBar, Toolbar } from './toolbar';
 
@@ -24,47 +31,81 @@ export interface FancyGridProps<TRecord = any> {
 	style?: CSSProperties;
 }
 
+/** Draws the active view of one kind; reads the grid through `useGridStore`. */
+export type LayoutComponent = ComponentType;
+
+/** What a `FancyGrid` is built from. Leave a part out and it stays out of the bundle. */
+export interface GridModules {
+	/**
+	 * A component per view kind. The grid layout is required; kinds left out
+	 * are not offered, and a stored view of one falls back to the grid.
+	 * `ViewKind.Custom` always renders `views.custom`.
+	 */
+	layouts: { [ViewKind.Grid]: LayoutComponent } & Partial<
+		Record<Exclude<ViewKind, ViewKind.Custom>, LayoutComponent>
+	>;
+	/** The drag layer (`dndKitDrag`). Without one, row, column and view reordering are off. */
+	drag?: DragModule;
+}
+
 const MENU_IDS = Object.values(GridMenu);
 
-// The graph pulls in d3's zoom and drag and starts a pixi worker: loaded only when a graph view opens.
-const GraphView = lazy(() => import('./graph-view').then((m) => ({ default: m.GraphView })));
-
 /** The active view's layout. Keyed by view, so each starts scrolled to the top. */
-function ViewBody<TRecord>({ store }: { store: GridStore<TRecord> }) {
+function ViewBody<TRecord>({ store, layouts }: { store: GridStore<TRecord>; layouts: GridModules['layouts'] }) {
 	useStoreState(store);
 	const view = store.view;
 	const key = `${view.id}:${view.kind}`;
+	const fallback = layouts[ViewKind.Grid];
 	switch (view.kind) {
-		case ViewKind.List:
-			return <ListView key={key} />;
-		case ViewKind.Board:
-			return <BoardView key={key} />;
-		case ViewKind.Gallery:
-			return <GalleryView key={key} />;
-		case ViewKind.Chart:
-			return <ChartView key={key} />;
-		case ViewKind.Graph:
-			return (
-				<Suspense key={key} fallback={<div className="fg-grid fg-graph" aria-busy="true" />}>
-					<GraphView />
-				</Suspense>
-			);
 		case ViewKind.Custom: {
-			const custom = store.config.views?.custom;
+			const custom = store.customViewOf(view);
 			// A stored custom view outlives its renderer; fall back to the table.
-			if (!custom) return <GridView key={key} />;
+			if (!custom) return createElement(fallback, { key });
 			return (
-				<div key={key} className="fg-grid fg-custom-view">
-					{custom.render(view, store.ctx)}
+				<div key={`${key}:${custom.id}`} className="fg-grid fg-custom-view" data-custom={custom.id}>
+					{custom.config.render(view, store.ctx)}
 				</div>
 			);
 		}
-		default:
-			return <GridView key={key} />;
+		default: {
+			// A layout may load lazily (the graph does).
+			const Layout = layouts[view.kind] ?? fallback;
+			return (
+				<Suspense key={key} fallback={<div className="fg-grid" aria-busy="true" />}>
+					<Layout />
+				</Suspense>
+			);
+		}
 	}
 }
 
-export function FancyGrid<TRecord = any>({ config, className, style }: FancyGridProps<TRecord>) {
+/**
+ * Build a `FancyGrid` from the layouts and drag layer it should carry. The
+ * package's own `FancyGrid` has them all; `@react-fancy-grid/core/grid` has
+ * the grid and list layouts and no drag layer.
+ */
+export function createFancyGrid(modules: GridModules) {
+	const capabilities: GridCapabilities = {
+		kinds: Object.keys(modules.layouts) as ViewKind[],
+		drag: !!modules.drag,
+	};
+	const drag = modules.drag ?? NO_DRAG;
+	return function FancyGrid<TRecord = any>(props: FancyGridProps<TRecord>) {
+		return (
+			<DragContext.Provider value={drag}>
+				<GridMount {...props} layouts={modules.layouts} capabilities={capabilities} />
+			</DragContext.Provider>
+		);
+	};
+}
+
+function GridMount<TRecord>({
+	config,
+	className,
+	style,
+	layouts,
+	capabilities,
+}: FancyGridProps<TRecord> & { layouts: GridModules['layouts']; capabilities: GridCapabilities }) {
 	const menu = useMenu();
 
 	const deps = useMemo<StoreDeps>(
@@ -77,8 +118,9 @@ export function FancyGrid<TRecord = any>({ config, className, style }: FancyGrid
 				else menu.open(id, { data });
 			},
 			closeMenus: () => menu.closeAll(MENU_GROUP),
+			capabilities,
 		}),
-		[menu]
+		[menu, capabilities]
 	);
 
 	const storeRef = useRef<GridStore<TRecord> | null>(null);
@@ -108,22 +150,47 @@ export function FancyGrid<TRecord = any>({ config, className, style }: FancyGrid
 		});
 	}, [store, menu]);
 
-	const height = config.chrome?.height;
 	return (
 		<StoreContext.Provider value={store}>
-			<div
-				className={clsx('fg-root', config.chrome?.className, className)}
-				style={{
-					...(config.theme as CSSProperties | undefined),
-					...(height !== undefined ? { height } : null),
-					...style,
-				}}
-				data-fg-grid-id={config.id}
-			>
-				<Toolbar />
-				<FilterBar />
-				<ViewBody store={store} />
-			</div>
+			<GridRoot store={store} className={className} style={style} layouts={layouts} />
 		</StoreContext.Provider>
+	);
+}
+
+/** The root element; re-renders only when the tokens it writes change. */
+function GridRoot<TRecord>({
+	store,
+	className,
+	style,
+	layouts,
+}: {
+	store: GridStore<TRecord>;
+	className?: string;
+	style?: CSSProperties;
+	layouts: GridModules['layouts'];
+}) {
+	const rowHeight = useGridSelector((_, s) => s.rowHeight);
+	const { config, metrics } = store;
+	const { height, maxHeight } = config.chrome ?? {};
+	const auto = height === GridHeight.Auto;
+	const tokens = useMemo(() => metricsTokens(metrics, rowHeight), [metrics, rowHeight]);
+	const cssLength = (v: number | string) => (typeof v === 'number' ? `${v}px` : v);
+	return (
+		<div
+			className={clsx('fg-root', config.chrome?.className, className)}
+			style={{
+				...tokens,
+				...(maxHeight !== undefined ? ({ '--fg-max-height': cssLength(maxHeight) } as CSSProperties) : null),
+				...(config.theme as CSSProperties | undefined),
+				...(height !== undefined && height !== GridHeight.Fill && !auto ? { height } : null),
+				...style,
+			}}
+			data-height={auto ? GridHeight.Auto : undefined}
+			data-fg-grid-id={config.id}
+		>
+			<Toolbar />
+			<FilterBar />
+			<ViewBody store={store} layouts={layouts} />
+		</div>
 	);
 }

@@ -12,7 +12,7 @@ import { arc as d3arc, area as d3area, line as d3line, pie as d3pie } from 'd3-s
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type ChartSlice, buildChart, chartExtent, chartSlices, compactNumber } from '../engine/chart';
 import { normalizeChart } from '../engine/view';
-import { type AggregateKind, ChartKind, PropertyKind } from '../types/enums';
+import { type AggregateKind, ChartKind, PropertyKind, type RelativeSpan } from '../types/enums';
 import type { ChartState } from '../types/view';
 import type { ChartData, ChartSeries } from '../types/viz';
 import { useGridStore, useStoreState } from './hooks';
@@ -529,6 +529,7 @@ export function ChartView<TRecord = any>() {
 				checked: store.t('checked'),
 				unchecked: store.t('unchecked'),
 				aggregate: (kind: AggregateKind) => store.t(`aggregate.${kind}`),
+				relative: (span: RelativeSpan) => store.t(`relativeSpan.${span}`),
 			},
 		});
 	}, [lines, x, y, series, chart, pie, timeline]);

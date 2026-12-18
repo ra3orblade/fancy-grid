@@ -171,7 +171,8 @@ const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textCo
 
 	// New record.
 	await page.click('.fg-toolbar-item[data-kind="new"] button');
-	await sleep(300);
+	// Type only once the new row's editor has focus: until then keys would press the New button again.
+	await page.waitForFunction(() => document.activeElement?.matches('.fg-editor'), { timeout: 3000 });
 	await page.keyboard.type('Brand new task');
 	await page.keyboard.press('Enter');
 	await sleep(150);
@@ -437,6 +438,687 @@ const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textCo
 	await page.keyboard.press('Enter');
 	await sleep(100);
 	expect('custom: custom editor renders', await page.$$eval('.fg-body input[type="range"]', (l) => l.length), 1);
+	await page.close();
+}
+
+// ── Store sources: MobX and TanStack Query ──────────────────────────────
+for (const [example, settle] of [
+	['mobx', 100],
+	['query', 1200],
+]) {
+	const page = await open(example);
+	expect(`${example}: reads the store's records`, await rowCount(page), 301);
+
+	await page.click(cell(1, 'points'));
+	await page.keyboard.type('77');
+	await page.keyboard.press('Enter');
+	await sleep(60);
+	expect(`${example}: an edit shows at once`, await text(page, cell(1, 'points')), '77');
+	await sleep(settle);
+	expect(`${example}: and stays once the store has it`, await text(page, cell(1, 'points')), '77');
+
+	// A row drag goes through the store's `reorder`; the store's order is the row order.
+	const names = () => Promise.all([1, 2, 3].map((i) => text(page, cell(i, 'name'))));
+	const order = await names();
+	await page.hover(cell(1, 'name'));
+	const from = await (await page.$('.fg-body .fg-row[data-index="1"] .fg-handle')).boundingBox();
+	const to = await (await page.$('.fg-body .fg-row[data-index="3"]')).boundingBox();
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 12, from.y + 14, { steps: 3 });
+	await page.mouse.move(from.x + 12, to.y + to.height * 0.8, { steps: 8 });
+	await sleep(150);
+	await page.mouse.up();
+	await sleep(100);
+	expect(`${example}: a dragged row moves at once`, await names(), [order[1], order[2], order[0]]);
+	await sleep(settle);
+	expect(`${example}: and keeps its place in the store's order`, await names(), [order[1], order[2], order[0]]);
+
+	// The add row goes through the store's `create`.
+	await page.$eval('.fg-scroller', (el) => el.scrollTo(0, el.scrollHeight));
+	await sleep(200);
+	await page.click('.fg-add-button');
+	await sleep(settle + 200);
+	expect(`${example}: a new record comes back from the store`, await rowCount(page), 302);
+	await page.close();
+}
+
+// ── Date spans and group order (GroupByState.dateBucket, orderMode) ──
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'By date').click()
+	);
+	await page.waitForSelector('.fg-list .fg-group-toggle');
+	const headings = () =>
+		page.$$eval('.fg-group-toggle', (l) =>
+			l.map((b) => b.textContent.slice(0, -b.querySelector('.fg-group-count').textContent.length))
+		);
+	expect(
+		'dates: relative spans head the groups',
+		await headings(),
+		(h) => h.includes('Today') || h.includes('Yesterday') || h.includes('Upcoming')
+	);
+	const pick = async (label) => {
+		await page.click('.fg-toolbar-item[data-kind="group"] button');
+		await page.waitForSelector('.fm-row');
+		await page.evaluate(
+			(l) => [...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim() === l).click(),
+			label
+		);
+		await sleep(300);
+		await page.keyboard.press('Escape');
+		await sleep(150);
+	};
+	await pick('Month');
+	expect('dates: grouped by month', await headings(), (h) => h.some((x) => /^[A-Z][a-z]{2} \d{4}$/.test(x)));
+	await pick('Most first');
+	const counts = await page.$$eval('.fg-group-count', (l) => l.map((el) => Number(el.textContent)));
+	expect('dates: groups ordered by count', counts.join(), [...counts].sort((a, b) => b - a).join());
+	await page.close();
+}
+
+// ── Host layouts (views.custom with several ids) ───────────────────────
+{
+	const page = await open('tasks');
+	const pick = async (label) => {
+		await page.click('.fg-tab[data-active]');
+		await page.waitForSelector('.fg-segmented[data-fill] button');
+		const buttons = await page.$$('.fg-segmented[data-fill] button');
+		for (const b of buttons) if ((await b.evaluate((el) => el.textContent)) === label) await b.click();
+		await page.keyboard.press('Escape');
+		await sleep(150);
+	};
+	await pick('Agenda');
+	expect('custom: the agenda layout draws', await page.$$eval('.agenda li', (l) => l.length), (n) => n > 0);
+	await pick('Summary');
+	expect(
+		'custom: switching to another host layout',
+		[!!(await page.$('.summary')), !!(await page.$('.agenda'))],
+		[true, false]
+	);
+	await page.close();
+}
+
+// ── Host-drawn rows and cards (views.list.render, views.cards.render) ──
+{
+	const page = await open('inbox');
+	const rowsInfo = await page.$$eval('.fg-list-row', (l) =>
+		l
+			.slice(0, 6)
+			.map((el) => ({ drawn: !!el.querySelector('.message'), h: Math.round(el.getBoundingClientRect().height) }))
+	);
+	expect(
+		'inbox: rows are drawn by the host',
+		rowsInfo.every((r) => r.drawn),
+		true
+	);
+	expect('inbox: rows are measured to their content', new Set(rowsInfo.map((r) => r.h)).size, (n) => n > 1);
+	expect('inbox: rows are still virtualised', await page.$$eval('.fg-list-row', (l) => l.length), (n) => n < 60);
+	await page.click('.fg-list-row[data-line] .message');
+	await page.keyboard.press('ArrowDown');
+	await sleep(100);
+	expect(
+		'inbox: arrows move the active row',
+		await page.$$eval('.fg-list-row[data-active] .message', (l) => l.length),
+		1
+	);
+	const pane = () => page.$eval('.inbox-detail h2', (h) => h.textContent).catch(() => null);
+	const currentSubject = () =>
+		page.$eval('.fg-list-row[aria-current="true"] .message-subject', (el) => el.textContent.replace('●', ''));
+	expect('inbox: the current row is the open message', await pane(), await currentSubject());
+	await page.keyboard.press('ArrowDown');
+	await sleep(100);
+	expect('inbox: arrows change the open message', await pane(), await currentSubject());
+	expect('inbox: one current row', await page.$$eval('.fg-list-row[data-current]', (l) => l.length), 1);
+	await page.click('.fg-tab:not([data-active])');
+	await page.waitForSelector('.fg-gallery .fg-card');
+	expect('inbox: gallery cards are drawn by the host', !!(await page.$('.fg-gallery .fg-card .message-card')), true);
+	await page.close();
+}
+
+// ── Record icons (chrome.getRecordIcon) ──────────────────────────────
+{
+	const page = await open('tasks');
+	expect(
+		'icons: finished tasks carry their icon before the title',
+		await page.$$eval('.fg-body > .fg-row[data-line] [data-primary] .fg-record-icon', (l) =>
+			l.every((el) => el.textContent === '✅')
+		),
+		true
+	);
+	expect('icons: some rows have one', await page.$$eval('.fg-record-icon', (l) => l.length), (n) => n > 0);
+	await page.close();
+}
+
+// ── Filter refs (now, filterContext) ───────────────────────────────
+{
+	const page = await open('tasks');
+	const found = await page.evaluate(() => {
+		const tab = [...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.includes('Mine, overdue'));
+		tab?.click();
+		return !!tab;
+	});
+	expect('refs: the view has a tab', found, true);
+	await sleep(300);
+	const owners = await page.$$eval('.fg-body > .fg-row[data-line] [data-key="owner"]', (l) =>
+		l.map((c) => c.textContent.trim())
+	);
+	expect("refs: only the signed-in user's tasks", owners, (o) => o.length > 0 && o.every((t) => t === 'Ada Novak'));
+	const dues = await page.$$eval('.fg-body > .fg-row[data-line] [data-key="due"]', (l) =>
+		l.map((c) => c.textContent.trim())
+	);
+	expect(
+		'refs: every one is due before today',
+		dues,
+		(d) => d.length > 0 && d.every((t) => t && new Date(t) < new Date(new Date().toDateString()))
+	);
+	await page.close();
+}
+
+// ── Calendar (ViewKind.Calendar) ───────────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Calendar')?.click()
+	);
+	await page.waitForSelector('.fg-calendar-month');
+	await sleep(300);
+	// The sample data sits around December 2026.
+	const shots = process.env.SHOTS ?? '/tmp';
+	await page.screenshot({ path: `${shots}/calendar-month.png` });
+	expect(
+		'calendar: a month of six weeks',
+		await page.$$eval('.fg-calendar-month .fg-calendar-row', (l) => l.length),
+		6
+	);
+	expect('calendar: records draw as bars', await page.$$eval('.fg-calendar-bar', (l) => l.length), (n) => n > 10);
+	expect(
+		'calendar: busy days list the rest under "+N more"',
+		await page.$$eval('.fg-calendar-more', (l) => l.length),
+		(n) => n > 0
+	);
+
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-segmented button')].find((b) => b.textContent === 'Week')?.click()
+	);
+	await sleep(300);
+	await page.screenshot({ path: `${shots}/calendar-week.png` });
+	expect(
+		'calendar: a week is one row of seven days',
+		await page.$$eval('.fg-calendar-days .fg-calendar-day', (l) => l.length),
+		7
+	);
+
+	// Drag a one-day bar two days to the right (a week shows every bar).
+	const pick = await page.evaluate(() => {
+		const bar = [...document.querySelectorAll('.fg-calendar-bar')].find((b) => {
+			const r = b.getBoundingClientRect();
+			return r.width < 200 && r.left > 50 && r.left < window.innerWidth - 450;
+		});
+		const r = bar.getBoundingClientRect();
+		return { id: bar.dataset.record, x: r.left + 20, y: r.top + r.height / 2, width: r.width };
+	});
+	const day = (x, y) =>
+		page.evaluate(({ x, y }) => Number(document.elementsFromPoint(x, y).find((e) => e.dataset?.day).dataset.day), {
+			x,
+			y,
+		});
+	const before = await day(pick.x, pick.y);
+	const cell = await page.$eval('.fg-calendar-day', (el) => el.getBoundingClientRect().width);
+	await page.mouse.move(pick.x, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(pick.x + cell, pick.y, { steps: 4 });
+	await page.mouse.move(pick.x + cell * 2, pick.y, { steps: 4 });
+	expect(
+		'calendar: the target day is marked',
+		await page.$$eval('.fg-calendar-day[data-drop-target]', (l) => l.length),
+		1
+	);
+	await page.mouse.up();
+	await sleep(300);
+	const moved = await page.$eval(`.fg-calendar-bar[data-record="${pick.id}"]`, (b) => {
+		const r = b.getBoundingClientRect();
+		return { x: r.left + 20, y: r.top + r.height / 2 };
+	});
+	const after = await day(moved.x, moved.y);
+	expect('calendar: dragging a bar moves it two days', Math.round((after - before) / 86_400_000), 2);
+
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-segmented button')].find((b) => b.textContent === 'Year')?.click()
+	);
+	await sleep(300);
+	await page.screenshot({ path: `${shots}/calendar-year.png` });
+	expect('calendar: a year is twelve months', await page.$$eval('.fg-calendar-mini', (l) => l.length), 12);
+	await page.close();
+}
+
+// ── Timeline (ViewKind.Timeline) ───────────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Timeline')?.click()
+	);
+	await page.waitForSelector('.fg-timeline-bar');
+	await sleep(300);
+	const shots = process.env.SHOTS ?? '/tmp';
+	await page.screenshot({ path: `${shots}/timeline.png` });
+	expect(
+		'timeline: a section heads the rows',
+		await page.$$eval('.fg-timeline-section', (l) => l.length),
+		(n) => n >= 1
+	);
+	expect('timeline: bars are drawn', await page.$$eval('.fg-timeline-bar', (l) => l.length), (n) => n > 5);
+	expect('timeline: rows are virtualised', await page.$$eval('.fg-timeline-row', (l) => l.length), (n) => n < 100);
+	expect(
+		'timeline: arrows from blockers',
+		await page.$$eval('.fg-timeline-arrows > path', (l) => l.length),
+		(n) => n > 0
+	);
+	expect('timeline: today is marked', await page.$$eval('.fg-timeline-today', (l) => l.length), 1);
+
+	// A bar in view, away from the label column.
+	const pick = await page.evaluate(() => {
+		const scroll = document.querySelector('.fg-timeline-scroll').getBoundingClientRect();
+		const bar = [...document.querySelectorAll('.fg-timeline-bar')].find((b) => {
+			const r = b.getBoundingClientRect();
+			return (
+				r.left > scroll.left + 300 &&
+				r.right < scroll.right - 200 &&
+				r.width > 60 &&
+				r.top > scroll.top + 40 &&
+				r.bottom < scroll.bottom
+			);
+		});
+		const r = bar.getBoundingClientRect();
+		return { id: bar.dataset.record, x: r.left, y: r.top + r.height / 2, width: r.width };
+	});
+	const box = () =>
+		page.$eval(`.fg-timeline-bar[data-record="${pick.id}"]`, (b) => {
+			const r = b.getBoundingClientRect();
+			return { left: r.left, width: r.width };
+		});
+	const day = await page.evaluate(() =>
+		Number.parseFloat(
+			getComputedStyle(document.querySelector('.fg-timeline-scroll')).getPropertyValue('--fg-timeline-day')
+		)
+	);
+	// Move: grab the middle, two days right.
+	await page.mouse.move(pick.x + pick.width / 2, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(pick.x + pick.width / 2 + day * 2, pick.y, { steps: 6 });
+	await page.mouse.up();
+	await sleep(300);
+	const moved = await box();
+	expect('timeline: dragging a bar moves it two days', Math.round((moved.left - pick.x) / day), 2);
+	expect('timeline: moving keeps the length', Math.round(moved.width - pick.width), 0);
+	// Resize: pull the end one day further.
+	await page.mouse.move(moved.left + moved.width - 2, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(moved.left + moved.width - 2 + day, pick.y, { steps: 6 });
+	await page.mouse.up();
+	await sleep(300);
+	const resized = await box();
+	expect('timeline: dragging the end resizes it', Math.round((resized.width - moved.width) / day), 1);
+	expect('timeline: resizing the end keeps the start', Math.round(resized.left - moved.left), 0);
+	await page.close();
+}
+
+// ── Board lanes (GroupByState.laneKey) ────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Lanes')?.click()
+	);
+	await page.waitForSelector('.fg-board-lane');
+	await sleep(300);
+	await page.screenshot({ path: `${process.env.SHOTS ?? '/tmp'}/lanes.png` });
+	const lanes = () =>
+		page.$$eval('.fg-board-lane', (l) =>
+			l.map((lane) => ({
+				id: lane.dataset.lane,
+				name: lane.querySelector('.fg-board-lane-head').textContent,
+				cards: lane.querySelectorAll('.fg-card').length,
+			}))
+		);
+	const first = await lanes();
+	expect(
+		'lanes: one per owner, with names',
+		first.map((l) => l.name),
+		(n) => n.length >= 3 && n[0].startsWith('Ada Novak')
+	);
+	expect(
+		'lanes: every lane has cells and cards',
+		first.every((l) => l.cards > 0),
+		true
+	);
+	const heads = await page.$$eval('.fg-board-heads .fg-board-head', (l) => l.length);
+	const cells = await page.$eval('.fg-board-lane', (l) => l.querySelectorAll('.fg-board-column').length);
+	expect('lanes: each lane repeats the columns', cells, heads);
+
+	// Drag the first card of the first lane into the second lane's first column.
+	const count = () => page.$$eval('.fg-board-lane-head .fg-group-count', (l) => l.map((e) => Number(e.textContent)));
+	const before = await count();
+	const from = await (await page.$('.fg-board-lane:nth-child(1) .fg-card')).boundingBox();
+	const to = await (await page.$('.fg-board-lane:nth-child(2) .fg-board-column .fg-card')).boundingBox();
+	await page.mouse.move(from.x + 60, from.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 90, from.y + 30, { steps: 3 });
+	await page.mouse.move(to.x + 60, to.y + 8, { steps: 8 });
+	await sleep(100);
+	expect(
+		'lanes: the drop is marked in the other lane',
+		await page.$$eval('.fg-board-lane:nth-child(2) .fg-card[data-drop]', (l) => l.length),
+		1
+	);
+	await page.mouse.up();
+	await sleep(300);
+	const after = await count();
+	expect(
+		'lanes: dragging into another lane changes the lane property',
+		[after[0] - before[0], after[1] - before[1]],
+		[-1, 1]
+	);
+	await page.close();
+}
+
+// ── Column options per view (label, icon only, wrap) and row numbers ──
+{
+	const page = await open('tasks');
+	expect(
+		'columns: the view names the column its own way',
+		await page.$$eval('.fg-head-cell .fg-head-name', (l) => l.map((e) => e.textContent)),
+		(names) => names.includes('Estimate') && !names.includes('Points')
+	);
+	const numbers = await page.$$eval('.fg-body > .fg-row[data-line] .fg-row-number', (l) =>
+		l.slice(0, 3).map((e) => e.textContent)
+	);
+	expect('columns: rows are numbered', numbers, ['1', '2', '3']);
+	// Rename from the column menu.
+	await page.click('.fg-head-cell[data-key="name"]', { button: 'right' });
+	await page.waitForSelector('.fm-row');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim() === 'Rename').click()
+	);
+	await page.waitForSelector('.fg-head-rename');
+	await page.keyboard.type('Task');
+	await page.keyboard.press('Enter');
+	await sleep(150);
+	expect(
+		'columns: renamed from the header',
+		await page.$eval('.fg-head-cell[data-key="name"] .fg-head-name', (e) => e.textContent),
+		'Task'
+	);
+	await page.close();
+}
+
+// ── Properties added, retyped and deleted from the grid (lifecycle hooks) ──
+{
+	const page = await open('tasks');
+	page.on('dialog', (d) => d.accept());
+	const names = () => page.$$eval('.fg-head-cell .fg-head-name', (l) => l.map((e) => e.textContent));
+	// Wait for the row itself: a menu that is closing still has rows.
+	const row = async (label) => {
+		await page.waitForFunction(
+			(l) => [...document.querySelectorAll('.fm-row')].some((r) => r.textContent.trim().startsWith(l)),
+			{},
+			label
+		);
+		return page.evaluate(
+			(l) => [...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim().startsWith(l)).click(),
+			label
+		);
+	};
+	const columnMenu = async (name) => {
+		const key = await page.$$eval(
+			'.fg-head-cell',
+			(l, n) => l.find((e) => e.querySelector('.fg-head-name')?.textContent === n)?.dataset.key,
+			name
+		);
+		await page.click(`.fg-head-cell[data-key="${key}"]`, { button: 'right' });
+		// The column menu, not one still closing.
+		await page.waitForFunction(() =>
+			[...document.querySelectorAll('.fm-row')].some((r) => r.textContent.trim().startsWith('Type'))
+		);
+	};
+	await columnMenu('Status');
+	await row('Insert right');
+	await page.waitForSelector('.fg-menu-option');
+	await page.keyboard.type('Budget');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-menu-option')].find((o) => o.textContent.trim() === 'Number').click()
+	);
+	await sleep(250);
+	const after = await names();
+	expect('properties: a new one shows right of its anchor', after[after.indexOf('Status') + 1], 'Budget');
+	await columnMenu('Budget');
+	expect(
+		'properties: the menu names the kind',
+		(await menuRows(page)).find((r) => r.startsWith('Type')),
+		'TypeNumber'
+	);
+	await row('Type');
+	await row('Checkbox');
+	await sleep(250);
+	await columnMenu('Budget');
+	expect(
+		'properties: the kind changes',
+		(await menuRows(page)).find((r) => r.startsWith('Type')),
+		'TypeCheckbox'
+	);
+	await row('Delete property');
+	await sleep(250);
+	expect('properties: a deleted one leaves', (await names()).includes('Budget'), false);
+	await page.close();
+}
+
+// ── Rows open in place (views.expansion) ─────────────────────────────
+{
+	const page = await open('tasks');
+	await page.click('.fg-body > .fg-row[data-line] [data-primary] .fg-disclosure');
+	await page.waitForSelector('.fg-detail .task-detail');
+	const layout = await page.evaluate(() => {
+		const detail = document.querySelector('.fg-detail').getBoundingClientRect();
+		const rows = [...document.querySelectorAll('.fg-body > .fg-row')].map((r) => r.getBoundingClientRect());
+		const below = rows.filter((r) => r.top > detail.top).sort((x, y) => x.top - y.top)[0];
+		const above = rows.filter((r) => r.bottom <= detail.top + 1).sort((x, y) => y.bottom - x.bottom)[0];
+		return {
+			height: detail.height,
+			gapAbove: Math.round(detail.top - above.bottom),
+			gapBelow: Math.round(below.top - detail.bottom),
+		};
+	});
+	expect('expansion: the detail is measured', layout.height, (h) => h > 20);
+	expect('expansion: the detail sits between its row and the next', [layout.gapAbove, layout.gapBelow], [0, 0]);
+	// Alt+← on the open row closes it.
+	await page.click('.fg-body > .fg-row[aria-expanded="true"] [data-key="points"]');
+	await page.keyboard.down('Alt');
+	await page.keyboard.press('ArrowLeft');
+	await page.keyboard.up('Alt');
+	await sleep(150);
+	expect('expansion: Alt+← closes the row', await page.$$eval('.fg-detail', (l) => l.length), 0);
+	await page.close();
+}
+{
+	const page = await open('inbox');
+	await page.click('.fg-list-row .fg-disclosure');
+	await sleep(200);
+	const subjects = await page.$$eval('.fg-list-row .message-subject', (l) => l.slice(0, 3).map((e) => e.textContent));
+	expect(
+		'expansion: a thread shows its replies under it',
+		subjects.slice(1).every((s) => s.startsWith('Re: ')),
+		true
+	);
+	await page.close();
+}
+
+// ── Native drag across the grid's edge (onRecordDragStart, onRecordDrop) ──
+{
+	const page = await open('inbox');
+	const center = (i) =>
+		page.$$eval(
+			'.fg-list-row',
+			(l, i) => {
+				const r = l[i].getBoundingClientRect();
+				return { x: r.x + 40, y: r.y + r.height / 2 };
+			},
+			i
+		);
+	const flagged = (i) => page.$$eval('.fg-list-row', (l, i) => !!l[i].querySelector('.message-flag'), i);
+	const before = await flagged(2);
+	await page.setDragInterception(true);
+	const from = await center(1);
+	const to = await center(2);
+	const data = await page.mouse.drag(from, to);
+	expect('native drag: carries what the host put on it', data.items[0]?.data, (d) => /^.+: .+$/.test(d ?? ''));
+	await page.mouse.dragEnter(to, data);
+	await page.mouse.dragOver(to, data);
+	expect(
+		'native drag: marks the record it would land on',
+		await page.$$eval('.fg-list-row[data-drop-target]', (l) => l.length),
+		1
+	);
+	await page.mouse.drop(to, data);
+	await sleep(200);
+	expect('native drag: dropping on a record reaches the host', [before, await flagged(2)], [false, true]);
+	expect('native drag: the mark goes with the drop', await page.$$eval('[data-drop-target]', (l) => l.length), 0);
+	await page.close();
+}
+
+// ── A grid inside a page: auto height, flex and pinned columns ─────────
+{
+	const page = await open('embedded');
+	const geometry = () =>
+		page.evaluate(() => {
+			const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+			const scroller = document.querySelector('.fg-scroller');
+			return {
+				pageScroll: document.querySelector('.page').scrollTop,
+				headTop: Math.round(r('.fg-head-wrap').top),
+				pageTop: Math.round(r('.page').top),
+				scrollerScrolls: scroller.scrollHeight > scroller.clientHeight + 1,
+				rows: document.querySelectorAll('.fg-body > .fg-row[data-line]').length,
+				firstVisible: [...document.querySelectorAll('.fg-body > .fg-row[data-line]')]
+					.filter((el) => el.getBoundingClientRect().bottom > r('.fg-head-wrap').bottom)
+					.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
+					?.getAttribute('data-index'),
+				grid: Math.round(r('.fg-grid').height),
+				canvas: Math.round(r('.fg-canvas').width),
+				scrollerWidth: scroller.clientWidth,
+				name: Math.round(r('.fg-head-cell[data-key="name"]').width),
+				tail: Math.round(r('.fg-head-add').right),
+				gridRight: Math.round(r('.fg-grid').right),
+				dot: !!document.querySelector('.fg-body .fg-pin-cell[data-pin="start"] .dot'),
+				menu: !!document.querySelector('.fg-body .fg-tail .row-menu'),
+			};
+		});
+	const before = await geometry();
+	expect('embedded: the grid is as tall as its 400 rows', before.grid, (h) => h > 400 * 36);
+	expect('embedded: its scroller does not scroll down', before.scrollerScrolls, false);
+	expect('embedded: rows are still virtualised', before.rows, (n) => n > 5 && n < 60);
+	expect('embedded: the flex column fills the width', before.canvas, before.scrollerWidth);
+	expect('embedded: the name column flexed past its min', before.name, (w) => w > 200);
+	expect('embedded: the tail sits at the right edge', before.tail, before.gridRight);
+	expect('embedded: pinned cells render', [before.dot, before.menu], [true, true]);
+
+	// The filter row filters, and sticks under the header.
+	await page.type('.fg-filter-row [data-key="name"] input', 'fix');
+	await sleep(400);
+	const filtered = await rowCount(page);
+	expect('embedded: the filter row filters', filtered, (n) => n > 1 && n < 401);
+	await page.$eval('.page', (el) => el.scrollTo(0, 600));
+	await sleep(200);
+	const stuck = await page.evaluate(() => {
+		const head = document.querySelector('.fg-head').getBoundingClientRect();
+		const row = document.querySelector('.fg-filter-row').getBoundingClientRect();
+		return Math.round(row.top - head.bottom);
+	});
+	expect('embedded: the filter row sticks under the header', stuck, (d) => Math.abs(d) <= 1);
+	await page.$eval('.fg-filter-row [data-key="name"] input', (el) => el.focus());
+	await page.keyboard.press('Escape');
+	await sleep(100);
+	expect('embedded: Escape clears the filter', await rowCount(page), 401);
+	await page.$eval('.page', (el) => el.scrollTo(0, 0));
+	await sleep(100);
+
+	await page.$eval('.page', (el) => el.scrollTo(0, 3000));
+	await sleep(300);
+	const after = await geometry();
+	expect('embedded: the page scrolls', after.pageScroll, 3000);
+	expect('embedded: the header sticks to the top of the page', after.headTop, after.pageTop);
+	expect('embedded: rows follow the page scroll', Number(after.firstVisible), (i) => i > 60 && i < 90);
+	expect('embedded: still virtualised after scrolling', after.rows, (n) => n > 5 && n < 60);
+
+	// The row menu button keeps its click; a click elsewhere on the row opens it.
+	// (The first visible row is partly under the sticky header, so use one further down.)
+	const logs = [];
+	page.on('console', (m) => logs.push(m.text()));
+	const row = await page.$(`.fg-body .fg-row[data-index="${Number(after.firstVisible) + 3}"]`);
+	await (await row.$('.row-menu')).click();
+	await (await row.$('.fg-pin-cell[data-pin="start"]')).click();
+	await sleep(100);
+	expect(
+		'embedded: menu button, then row click',
+		logs.map((l) => l.split(' ')[0]),
+		['menu', 'open']
+	);
+	await page.close();
+}
+
+// ── Static tables (presets.staticTable) ────────────────────────────────
+{
+	const page = await open('static');
+	const shape = await page.evaluate(() => {
+		const grids = [...document.querySelectorAll('.fg-grid')];
+		return grids.map((g) => ({
+			rows: g.querySelectorAll('.fg-body > .fg-row[data-line]').length,
+			gutter: !!g.querySelector('.fg-gutter'),
+			toolbar: !!g.closest('.fg-root').querySelector('.fg-toolbar'),
+			fills:
+				Math.round(g.querySelector('.fg-canvas').getBoundingClientRect().width) ===
+				g.querySelector('.fg-scroller').clientWidth,
+			fits: g.querySelector('.fg-scroller').scrollHeight <= g.querySelector('.fg-scroller').clientHeight + 1,
+		}));
+	});
+	expect(
+		'static: two tables, every row shown',
+		shape.map((s) => s.rows),
+		[5, 3]
+	);
+	expect(
+		'static: no gutter or toolbar',
+		shape.every((s) => !s.gutter && !s.toolbar),
+		true
+	);
+	expect(
+		'static: columns fill the width',
+		shape.every((s) => s.fills),
+		true
+	);
+	expect(
+		'static: tables are as tall as their rows',
+		shape.every((s) => s.fits),
+		true
+	);
+
+	// Drag across a path: the text is selected, no cell becomes active.
+	const box = await (await page.$('.fg-body .fg-row[data-index="1"] [data-key="path"]')).boundingBox();
+	await page.mouse.move(box.x + 12, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 5 });
+	await page.mouse.up();
+	const selected = await page.evaluate(() => window.getSelection().toString());
+	expect('static: cell text can be selected', selected, (t) => t.includes('node_modules'));
+	expect('static: no active cell', await page.$('.fg-cell[data-active]'), null);
+
+	// The second table opted back into sorting by header click.
+	const hits = () =>
+		page.$$eval('.fg-root:nth-of-type(2) .fg-body .fg-row [data-key="hits"]', (l) => l.map((el) => el.textContent));
+	// The records start in ascending order of hits, so sort twice: ascending, then descending.
+	await page.click('.fg-root:nth-of-type(2) .fg-head-cell[data-key="hits"]');
+	await page.click('.fg-root:nth-of-type(2) .fg-head-cell[data-key="hits"]');
+	await sleep(100);
+	expect('static: an override turns header sorting back on', await hits(), ['2', '0', '0']);
 	await page.close();
 }
 

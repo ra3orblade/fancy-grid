@@ -8,7 +8,7 @@ import type { AggregateKind, AnalyticsEventKind, GridMenu, ViewKind } from './en
 import type { GridConfig } from './grid-config';
 import type { PropertySpec } from './property';
 import type { InsertPosition } from './source';
-import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from './view';
+import type { FilterGroup, GroupByState, SortRule, ViewInit, ViewProperty, ViewState } from './view';
 
 export interface CellAddress {
 	recordId: string;
@@ -42,7 +42,8 @@ export interface GridCtx<TRecord = any> {
 	/** Layouts a view can be switched to: the `views.kinds` feature ∧ what the grid supports. */
 	viewKinds: ViewKind[];
 	/** Switch a view's layout. A board without grouping picks the first groupable property. */
-	setViewKind: (kind: ViewKind, viewId?: string) => void;
+	/** `customId` picks one of `views.custom` for `ViewKind.Custom`. */
+	setViewKind: (kind: ViewKind, viewId?: string, customId?: string) => void;
 	createView: (init?: Partial<ViewInit>) => ViewState;
 	duplicateView: (id: string) => ViewState | undefined;
 	removeView: (id: string) => void;
@@ -62,7 +63,12 @@ export interface GridCtx<TRecord = any> {
 	setFilter: (filter: FilterGroup) => void;
 	setSorts: (sorts: SortRule[]) => void;
 	setGroupBy: (key: string | undefined) => void;
+	/** Date bucket and group order of the grouped view. */
+	setGroupOptions: (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode' | 'hideEmpty'>>) => void;
 	toggleGroup: (groupId: string) => void;
+	/** Board: split into lanes by a single-valued property (`GroupByState.laneKey`); undefined stops. */
+	setLane: (key: string | undefined) => void;
+	toggleLane: (laneId: string) => void;
 	search: string;
 	setSearch: (text: string) => void;
 	refresh: () => void;
@@ -79,13 +85,22 @@ export interface GridCtx<TRecord = any> {
 	createRecord: (init?: Partial<TRecord>, at?: Partial<InsertPosition>) => Promise<TRecord | undefined>;
 	removeRecords: (ids: string[]) => void;
 	/** Manual reorder: place `ids` before `beforeId` (null = end), optionally into another group. */
-	reorderRecords: (ids: string[], beforeId: string | null, groupId?: string, afterId?: string) => void;
+	reorderRecords: (
+		ids: string[],
+		beforeId: string | null,
+		groupId?: string,
+		afterId?: string,
+		fromGroupId?: string
+	) => void;
 	loadMore: (groupId?: string) => void;
 	openRecord: (id: string) => void;
 
 	// ── Selection / focus / editing ─────────────────────────────────────
 	selection: string[];
 	setSelection: (ids: string[]) => void;
+	/** The record open beside the grid (`GridConfig.currentRecordId`). */
+	currentRecordId: string | null;
+	setCurrentRecord: (id: string | null) => void;
 	activeCell: CellAddress | null;
 	setActiveCell: (cell: CellAddress | null) => void;
 	range: CellRange | null;

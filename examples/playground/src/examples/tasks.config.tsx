@@ -5,14 +5,26 @@
 
 import {
 	AggregateKind,
+	CalendarRange,
 	ChartKind,
 	DateBucket,
+	FancyGrid,
+	FilterCondition,
+	FilterOperator,
+	FilterRefKind,
+	type GridConfig,
+	GroupOrder,
+	type PropertyCreateRequest,
 	PropertyKind,
+	type PropertySpec,
+	SortDirection,
 	SourceKind,
+	TimelineScale,
 	ViewKind,
 	defineGrid,
 } from '@react-fancy-grid/core';
-import { type Task, makeTasks, people, statusOptions, tagOptions } from './data';
+import { useMemo, useState } from 'react';
+import { type Task, coverImage, makeTasks, people, statusOptions, tagOptions } from './data';
 
 const tags = [...tagOptions];
 const records = makeTasks(400);
@@ -56,6 +68,7 @@ export const tasksGrid = defineGrid<Task>({
 			resolve: (ids) => ids.flatMap((id) => (byId.has(id) ? { id, name: byId.get(id)!.name } : [])),
 		},
 		{ key: 'points', kind: PropertyKind.Number, name: 'Points' },
+		{ key: 'start', kind: PropertyKind.Date, name: 'Start', defaultHidden: true },
 		{ key: 'due', kind: PropertyKind.Date, name: 'Due' },
 		{ key: 'done', kind: PropertyKind.Checkbox, name: 'Done' },
 		{ key: 'url', kind: PropertyKind.Url, name: 'Link' },
@@ -79,7 +92,8 @@ export const tasksGrid = defineGrid<Task>({
 					{ key: 'status' },
 					{ key: 'tags' },
 					{ key: 'owner' },
-					{ key: 'points', aggregate: AggregateKind.Sum },
+					// This view's own name for the column (ViewProperty.label).
+					{ key: 'points', aggregate: AggregateKind.Sum, label: 'Estimate' },
 					{ key: 'due' },
 					{ key: 'done', aggregate: AggregateKind.PercentNotEmpty },
 					{ key: 'url' },
@@ -105,6 +119,30 @@ export const tasksGrid = defineGrid<Task>({
 				kind: ViewKind.Board,
 				properties: [{ key: 'name' }, { key: 'tags' }, { key: 'owner' }, { key: 'points' }, { key: 'due' }],
 				groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
+			},
+			{
+				// Swimlanes: the status columns repeat in a lane per owner; empty columns are hidden.
+				id: 'lanes',
+				name: 'Lanes',
+				kind: ViewKind.Board,
+				properties: [{ key: 'name' }, { key: 'tags' }, { key: 'points' }, { key: 'due' }],
+				groupBy: { key: 'status', collapsed: [], hidden: [], order: [], laneKey: 'owner', hideEmpty: true },
+			},
+			{
+				// Relative date groups (Today, Yesterday, Previous 7 days…), largest first.
+				id: 'timeline-list',
+				name: 'By date',
+				kind: ViewKind.List,
+				properties: [{ key: 'name' }, { key: 'status' }, { key: 'due' }],
+				sorts: [{ id: 'due', key: 'due', direction: SortDirection.Desc }],
+				groupBy: {
+					key: 'due',
+					collapsed: [],
+					hidden: [],
+					order: [],
+					dateBucket: DateBucket.Relative,
+					orderMode: GroupOrder.Manual,
+				},
 			},
 			{
 				id: 'gallery',
@@ -137,11 +175,158 @@ export const tasksGrid = defineGrid<Task>({
 				kind: ViewKind.Graph,
 				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
 			},
+			{
+				// Records on their days, as bars from Start to Due.
+				id: 'calendar',
+				name: 'Calendar',
+				kind: ViewKind.Calendar,
+				calendar: { dateKey: 'start', endKey: 'due', range: CalendarRange.Month },
+			},
+			{
+				// A bar per task from Start to Due, in sections by status, with arrows from blockers.
+				id: 'timeline',
+				name: 'Timeline',
+				kind: ViewKind.Timeline,
+				timeline: {
+					startKey: 'start',
+					endKey: 'due',
+					laneKey: 'status',
+					colorKey: 'status',
+					dependencyKey: 'blockedBy',
+					scale: TimelineScale.Day,
+				},
+			},
+			{
+				// Rules that compare with now and with a value the host supplies (filterContext).
+				id: 'mine',
+				name: 'Mine, overdue',
+				kind: ViewKind.Grid,
+				filter: {
+					id: 'root',
+					operator: FilterOperator.And,
+					rules: [
+						{
+							id: 'me',
+							key: 'owner',
+							condition: FilterCondition.AnyOf,
+							ref: { kind: FilterRefKind.Context, key: 'me' },
+						},
+						{ id: 'late', key: 'due', condition: FilterCondition.Less, ref: { kind: FilterRefKind.Now } },
+						{ id: 'open', key: 'done', condition: FilterCondition.Equal, value: false },
+					],
+				},
+			},
 		],
-		storage: { key: 'playground.tasks.views.v3' },
+		storage: { key: 'playground.tasks.views.v9' },
+		// A computed cover, offered in the gallery settings beside the file property.
+		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
+		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
+		expansion: {
+			estimateHeight: () => 96,
+			render: (task, ctx) => (
+				<div className="task-detail">
+					<p>{task.notes || 'No notes.'}</p>
+					{task.blockedBy.length ? (
+						<p>
+							Blocked by:{' '}
+							{task.blockedBy.map((id) => (ctx.getRecord(id) as Task | undefined)?.name ?? id).join(', ')}
+						</p>
+					) : null}
+				</div>
+			),
+		},
+		// Host layouts: each appears in the layout picker under its own name.
+		custom: {
+			agenda: {
+				label: 'Agenda',
+				render: (_view, ctx) => {
+					const dated = ctx.records.filter((t) => t.due).sort((a, b) => a.due!.localeCompare(b.due!));
+					return (
+						<ol className="agenda">
+							{dated.slice(0, 50).map((t) => (
+								<li key={t.id}>
+									<time>{t.due}</time>
+									{t.name}
+								</li>
+							))}
+						</ol>
+					);
+				},
+			},
+			summary: {
+				label: 'Summary',
+				render: (_view, ctx) => (
+					<dl className="summary">
+						{statusOptions.map((s) => (
+							<div key={s.id}>
+								<dt>{s.name}</dt>
+								<dd>{ctx.records.filter((t) => t.status === s.id).length}</dd>
+							</div>
+						))}
+					</dl>
+				),
+			},
+		},
 	},
-	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
+	// The signed-in user, for the "Mine" view's rule; new tasks there are theirs.
+	filterContext: { me: people[0]!.id },
+	// An icon before the title of finished tasks; row numbers in the gutter.
+	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null), rowNumbers: true },
+	features: {
+		frozen: { count: 1, max: 3 },
+		// Owner (one person) can be a group or a board lane.
+		grouping: {
+			footers: false,
+			allowedKinds: [
+				PropertyKind.Select,
+				PropertyKind.MultiSelect,
+				PropertyKind.Checkbox,
+				PropertyKind.Date,
+				PropertyKind.Reference,
+			],
+		},
+	},
 	lifecycle: {
 		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),
 	},
 });
+
+/** A property of a kind, with the empty option list the kinds with options need. */
+function propertyOf(key: string, name: string, kind: PropertyKind): PropertySpec<Task> {
+	const withOptions =
+		kind === PropertyKind.Select || kind === PropertyKind.MultiSelect || kind === PropertyKind.Reference;
+	return { key, name, kind, ...(withOptions ? { options: [] } : {}) } as PropertySpec<Task>;
+}
+
+/**
+ * The grid with properties the user can add, retype and delete
+ * (`lifecycle.onPropertyCreate`, `onPropertyChangeKind`, `onPropertyDelete`).
+ * The properties live in state; a real app would save them with its schema.
+ */
+export function TasksGrid() {
+	const [properties, setProperties] = useState(tasksGrid.properties);
+	const config = useMemo<GridConfig<Task>>(
+		() => ({
+			...tasksGrid,
+			properties,
+			lifecycle: {
+				...tasksGrid.lifecycle,
+				onPropertyCreate: ({ name, kind }: PropertyCreateRequest) => {
+					const key = `custom_${Date.now().toString(36)}`;
+					setProperties((list) => [...list, propertyOf(key, name, kind)]);
+					return key;
+				},
+				onPropertyChangeKind: (key, kind) =>
+					setProperties((list) =>
+						list.map((p) => (p.key === key ? propertyOf(p.key, String(p.name), kind) : p))
+					),
+				onPropertyDelete: (key) => {
+					if (confirm('Delete this property from every view?'))
+						setProperties((list) => list.filter((p) => p.key !== key));
+				},
+			},
+		}),
+		[properties]
+	);
+	return <FancyGrid config={config} />;
+}

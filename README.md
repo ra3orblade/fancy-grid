@@ -81,7 +81,7 @@ export function App() {
 }
 ```
 
-The grid fills its container, so give it a height. No Tailwind or other CSS setup is needed: the runtime styles itself through `.fg-*` classes and `--fg-*` custom properties.
+The grid fills its container, so give it a height, or set `chrome.height: GridHeight.Auto` to make it as tall as its rows ([recipe](docs/recipes.md#a-grid-inside-a-page)). No Tailwind or other CSS setup is needed: the runtime styles itself through `.fg-*` classes and `--fg-*` custom properties.
 
 ## What it does
 
@@ -100,7 +100,7 @@ The grid fills its container, so give it a height. No Tailwind or other CSS setu
 - **Spreadsheet behaviour**: cell keyboard navigation, range selection, copy / cut / paste as TSV, row selection.
 - **Drag and drop** (dnd-kit): reorder rows and cards, move them between groups, reorder columns and view tabs.
 - **Aggregates** in the grid footer: count, sum, average, median, min, max, range, percentages.
-- **Data sources**: an in-memory array, or a remote source with paging, server-side filter / sort / group / aggregate and live updates.
+- **Data sources**: an in-memory array, your own store (MobX, TanStack Query, Zustand, Redux: anything with a snapshot and a subscribe), or a remote source with paging, server-side filter / sort / group / aggregate and live updates.
 - **Accessible**: ARIA grid semantics with the active cell announced; charts carry a table of their numbers.
 - **Themable**: light and dark, every colour and size a CSS custom property.
 
@@ -138,6 +138,30 @@ views: {
 
 The graph view and its worker are loaded on demand, so `pixi.js` and `d3` stay out of your main bundle until a graph is opened. With Vite, build workers as modules (`worker: { format: 'es' }`); see the [quickstart](docs/quickstart.md#graph) for bundlers that need the worker handed to them.
 
+## Smaller bundles
+
+`FancyGrid` from `@react-fancy-grid/core` carries every layout and the dnd-kit drag layer. When you only need tables, import it from `@react-fancy-grid/core/grid`: the grid and list layouts, no drag layer (row, column and view reordering are off), and no board, gallery, chart, d3 or dnd-kit.
+
+| Entry | Minified | Gzip |
+| --- | --- | --- |
+| `@react-fancy-grid/core` | 488 KB | 145 KB |
+| `@react-fancy-grid/core/grid` | 306 KB | 84 KB |
+
+Measured as one IIFE file with React and fancy-menus left out; CI fails when either entry grows more than 5% (`bun run size` in `packages/core`). To pick your own parts, build a `FancyGrid` with `createFancyGrid`:
+
+```ts
+import { createFancyGrid, GridView, ViewKind } from '@react-fancy-grid/core/grid';
+import { dndKitDrag } from '@react-fancy-grid/core/drag';
+import { BoardView } from '@react-fancy-grid/core/layouts';
+
+export const FancyGrid = createFancyGrid({
+	layouts: { [ViewKind.Grid]: GridView, [ViewKind.Board]: BoardView },
+	drag: dndKitDrag,
+});
+```
+
+A layout left out is not offered in the view settings, and a stored view of one opens as a grid.
+
 ## Documentation
 
 - [Quickstart](docs/quickstart.md): properties, views and layouts, data sources, features, lifecycle.
@@ -149,7 +173,7 @@ The graph view and its worker are loaded on demand, so `pixi.js` and `d3` stay o
 | Path | Contents |
 | --- | --- |
 | `packages/core` | `@react-fancy-grid/core` |
-| `examples/playground` | The demo: an in-memory task database, a 100k-row remote source and a customised grid |
+| `examples/playground` | The demo: an in-memory task database, a 100k-row remote source, a MobX store, a TanStack Query cache and a customised grid |
 | `docs` | Guides |
 
 ## Development

@@ -106,3 +106,26 @@ export function moveIds(order: string[], ids: string[], beforeId: string | null)
 	for (const id of ids) if (!picked.includes(id)) picked.push(id);
 	return at === -1 ? [...rest, ...picked] : [...rest.slice(0, at), ...picked, ...rest.slice(at)];
 }
+
+export interface HeaderSortOptions {
+	/** Directions a header click steps through; after the last one the column is unsorted. */
+	cycle: SortDirection[];
+	/** Keep the other columns' sorts (Shift+click with multi-sort). */
+	append: boolean;
+	/** Empty placement of a new rule. */
+	empty: EmptyPlacement;
+	/** Id for a new rule. */
+	id: () => string;
+}
+
+/** The sorts after a click on `key`'s header. */
+export function nextHeaderSort(sorts: SortRule[], key: string, options: HeaderSortOptions): SortRule[] {
+	const current = sorts.find((s) => s.key === key);
+	const direction = options.cycle[current ? options.cycle.indexOf(current.direction) + 1 : 0];
+	const others = options.append ? sorts.filter((s) => s.key !== key) : [];
+	if (!direction) return others;
+	const rule: SortRule = { id: current?.id ?? options.id(), key, direction, empty: current?.empty ?? options.empty };
+	// Appending keeps a column where it already sits in the sort order.
+	if (options.append && current) return sorts.map((s) => (s.key === key ? rule : s));
+	return [...others, rule];
+}

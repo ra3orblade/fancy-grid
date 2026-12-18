@@ -2,8 +2,9 @@
  * Layout maths for the card views (gallery, board) and their cover images.
  */
 
-import { LineKind, PropertyKind } from '../types/enums';
+import { CardCover, LineKind, PropertyKind } from '../types/enums';
 import type { FileItem, PropertySpec } from '../types/property';
+import type { CardState } from '../types/view';
 import type { Line, RecordLine } from './lines';
 import { getValue } from './values';
 
@@ -61,6 +62,14 @@ const IMAGE_NAME = /\.(avif|gif|jpe?g|png|svg|webp)(\?.*)?$/i;
 const SAFE_SRC = /^(https?:\/\/|blob:|data:image\/|\/(?!\/))/i;
 
 /** Image URL for a card cover taken from a file or URL property, or null. */
+/** The cover a view's cards show: `CardState.cover`, with the defaults it documents. */
+export function cardCover(card: CardState | undefined, computed: boolean): { kind: CardCover; key?: string } {
+	const cover = card?.cover ?? (card?.coverKey ? CardCover.Property : computed ? CardCover.Computed : CardCover.None);
+	if (cover === CardCover.Property && card?.coverKey) return { kind: cover, key: card.coverKey };
+	if (cover === CardCover.Computed && computed) return { kind: cover };
+	return { kind: CardCover.None };
+}
+
 export function coverUrl<TRecord>(record: TRecord, property: PropertySpec<TRecord> | undefined): string | null {
 	if (!property) return null;
 	const value = getValue(record, property);
