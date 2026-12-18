@@ -120,3 +120,130 @@ Swarm builds its dashboard with `Bun.build({ format: "iife" })`: one file, no co
 - Measure where the 478 KB goes (dnd-kit, chart d3, layouts, menus).
 - Offer a grid-only entry (for example `@react-fancy-grid/core/grid`, or layouts registered through config) that leaves out the board, gallery, chart and graph layouts, plus dnd-kit when row and column reordering are off.
 - Add a size check to CI for both entries.
+
+## Brainstorm adoption
+
+[Brainstorm](https://github.com/brainstorm-os) draws its data views with its own code. The Database app has grid, list, board, gallery, chart, calendar and timeline views over vault records (Yjs). About twenty other surfaces in other apps and the shell show lists or tables: the network-egress requests table, Bin, Files, Tasks list/board/timeline, Bookmarks cards and tag boards, Mailbox, Automations runs, and more. The goal is to move them onto fancy-grid. A survey on 2026-12-18 found the gaps below. None of them repeats an SW task.
+
+What Brainstorm needs, and fancy-grid already has: grid/list/board/gallery/chart layouts, nested and/or filters, multi-sort with empty placement, grouping with collapse and manual order, footer aggregates, inline editing, row selection with `selectionBar.actions`, keyboard navigation and ARIA, `GridConfig.locale` for every string, `GridConfig.menus` overrides, `readonly` per property and record, controlled `views.value/onChange`, formula/rollup/system columns through `PropertyKind.Custom`, and live vault updates through `SourceKind.Store`. Brainstorm already maps `--fm-*`, so `--fg-*` can be mapped in one shared theme file.
+
+Brainstorm also needs these planned SW tasks: SW-1, SW-2, SW-3, SW-4, SW-5 (its shared cells hold buttons and links), SW-6, SW-7 (its own icon set), SW-8, SW-10 and SW-11 (vault records arrive as new snapshots on every change). SW-12 is not needed, because Brainstorm builds with Vite, which splits code.
+
+| ID | Task | Depends | Status |
+| --- | --- | --- | --- |
+| BS-1 | Board drop on a MultiSelect / Reference group keeps the record's other values | | todo |
+| BS-2 | Several custom view kinds per grid | | todo |
+| BS-3 | Custom record renderer for list and card layouts | | todo |
+| BS-4 | Computed groups: labels, order, date buckets, order by count | | todo |
+| BS-5 | Controlled active record (master/detail) | | todo |
+| BS-6 | Host context menu for records | | todo |
+| BS-7 | Drag and drop across the grid's edge | | todo |
+| BS-8 | Expandable rows and child rows | BS-3 | todo |
+| BS-9 | Record icon and computed cover; gallery aspect and hidden labels | | todo |
+| BS-10 | Per-view column label, icon-only header, wrap; row numbers | | todo |
+| BS-11 | Filter values that point at a property, now, or host context; last/next N days | | todo |
+| BS-12 | Board swimlanes and hidden empty columns | BS-4 | todo |
+| BS-13 | Calendar layout | BS-2 | todo |
+| BS-14 | Timeline layout | BS-2 | todo |
+| BS-15 | Add a property from the grid | | todo |
+
+### BS-1 MultiSelect board drop keeps other values
+
+`groupValue` (`engine/group.ts`) returns `[groupId]` for `MultiSelect` and `Reference`, and the board drop (`runtime/store.ts`, the `groupValue(groupId, groupProperty)` move) writes it as the whole value. Dragging a card tagged `a, b` from column `a` to column `c` leaves it tagged `c` alone. Brainstorm's Bookmarks tag board relies on "remove the source id, add the target id".
+
+- A move between groups of an array-valued property writes `value − source + target`, keeping order and other ids. Creating a record inside a group still seeds `[groupId]`. Dropping into the empty group removes only the source id.
+- Engine test: `a,b` dropped from `a` to `c` gives `b,c`. Dropping from the empty group onto `c` gives `c`.
+
+### BS-2 Several custom view kinds
+
+`views.custom` takes one `CustomViewConfig`, so only one host layout can exist. Brainstorm needs calendar and timeline (until BS-13/14 land), and later others.
+
+- `views.custom?: Record<string, CustomViewConfig>`, keyed by a host id, each with its own name and icon in the type picker. `ViewState.customId` (JSON) picks one. A single config keeps working as today.
+
+### BS-3 Custom record renderer for list and cards
+
+List rows and cards are fixed compositions of the visible properties. Mailbox (3-line rows: sender + date, subject + flag, snippet), Bookmarks (cover + favicon card), Notes, Contacts and the shell marketplace each need their own row or card.
+
+- `views.list.renderRow?(record, ctx)` and `views.cards.render?(record, ctx)`, with `estimateHeight?(record)` for the virtualiser and measured heights after paint. Selection, active state, drag and keyboard navigation stay with the grid. The renderer only draws the content.
+
+### BS-4 Computed groups
+
+`property.group.getGroupId` exists, but the groups sort by `localeCompare` of the id and the label falls back to the raw id (`groupLabel` in `runtime/grid-view.tsx`). Date grouping is by day only (`engine/group.ts`). Notes, Books, the Calendar agenda and Files group by "Today / Previous 7 days / March 2026". The Database app orders groups by count.
+
+- `group.getLabel?(groupId, ctx)` and `group.compare?(a, b)`.
+- `GroupByState.dateBucket?: DateBucket`, reusing the chart enum, plus `DateBucket.Relative` (Today, Yesterday, Previous 7 days, Previous 30 days, then months).
+- `GroupByState.orderMode?: GroupOrder` with `Manual` (today's `order`), `CountAsc` and `CountDesc`.
+
+### BS-5 Controlled active record
+
+Sidebar lists in Brainstorm (Notes, Contacts, Mailbox, Books) are master/detail: one record is open in the pane beside them. fancy-grid has `onSelectionChange` but no controlled "open" record.
+
+- `activeRecordId?: string | null` and `lifecycle.onActiveRecordChange(id)`. The row gets `aria-current="true"` and a `.fg-row[data-current]` style, and arrow keys move it when `rowOpen` is `RowClick` (SW-4).
+
+### BS-6 Host context menu for records
+
+Right-click opens `GridMenu.RowContext`. Brainstorm opens its shared object menu for every record in every app, with items fancy-grid can't know about.
+
+- `lifecycle.onRecordContextMenu?(records, event, ctx) => boolean`. Returning `true` stops the built-in menu. It receives the whole selection when the clicked row is part of it.
+
+### BS-7 Drag and drop across the grid's edge
+
+dnd-kit handles drags inside the grid only. Brainstorm drags records into other apps (as object references), drops files from the OS into Files and Database, and drops rows onto folder rows in Files.
+
+- `features.rowDrag.external?: { setData(records, dataTransfer) }`: a native drag that starts outside the dnd-kit reorder handle (or with a modifier) carries host data out.
+- `lifecycle.onRecordDrop?(target: { recordId?, groupId? }, dataTransfer) => boolean` for native drops onto a row or group, with a `.fg-row[data-drop-target]` style.
+- `lifecycle.onExternalDrop?(dataTransfer, position)` for drops onto empty space (OS files).
+
+### BS-8 Expandable rows and child rows
+
+Automations runs and the shell's agent-activity list expand a row into its step log. Mailbox expands a thread into its messages.
+
+- `features.rowExpansion?: Feature<{ render(record, ctx), estimateHeight?(record) }>`, a disclosure in the primary cell, expanded ids in view state.
+- `getChildren?(record)` for child records that are drawn as indented rows of the same columns (threads), with no grouping of their own.
+
+### BS-9 Record icon and computed cover
+
+Brainstorm records carry an icon (emoji or image) shown before the title, and a gallery cover can come from the first image inside the record, not from a property.
+
+- `getRecordIcon?(record) => ReactNode`, drawn in the primary cell, list rows and cards.
+- `card.getCover?(record) => string | null` beside `card.coverKey`.
+- `CardState.aspect?: CardAspect` (`Square`, `Landscape`, `Portrait`) and `CardState.hideLabels?: boolean`.
+
+### BS-10 Column options per view
+
+Brainstorm's columns can be renamed per view, show only their icon, or wrap their text. Its grid has an optional row-number column.
+
+- `ViewProperty.label?`, `ViewProperty.iconOnly?`, `ViewProperty.wrap?` (row heights grow through the virtualiser's measurement when on).
+- `chrome.rowNumbers?: boolean`, a number column inside the gutter.
+
+### BS-11 Filter values that point elsewhere
+
+`FilterRule.value` holds a fixed value only. Brainstorm filters "Due before Start", "Updated before now", and, in a list embedded in a page, "Project is this page".
+
+- `FilterRule.ref?: { kind: FilterRefKind, key? }` with `Property`, `Now` and `Context`. `GridConfig.filterContext?: Record<string, unknown>` supplies context values. The filter menu offers a value / property / context switch.
+- `DateQuickOption.LastNDays` and `NextNDays` as ranges, beside the existing `DaysAgo` / `DaysFromNow` points.
+
+### BS-12 Board swimlanes and empty columns
+
+The Database board splits columns into horizontal lanes by a second property and can hide empty columns.
+
+- `GroupByState.laneKey?` with `collapsedLanes`. Cards move between lanes the way they move between columns (BS-1 rules apply).
+- `GroupByState.hideEmpty?: boolean`.
+
+### BS-13 Calendar layout
+
+The Database calendar and the Calendar app's agenda place records on dates.
+
+- `ViewKind.Calendar` with `CalendarState { dateKey, endKey?, range: CalendarRange (Day, Week, Month, Year, Agenda), weekStart }`. Records spanning days draw as bars. "+N more" opens a menu. Dragging a record moves its date (and end, keeping the span). A click on an empty day creates a record seeded with that date. The month grid reuses `engine/calendar.ts`.
+
+### BS-14 Timeline layout
+
+The Database timeline and the Tasks Gantt place records on a time axis.
+
+- `ViewKind.Timeline` with `TimelineState { startKey, endKey?, laneKey?, scale: TimelineScale (Day, Week, Month, Quarter), showToday, showWeekends, colorKey? }`. Bars can be dragged to move them and resized at either end. `dependencyKey?` (a Reference property) draws arrows. Rows virtualise like the grid, and the time axis virtualises by column.
+
+### BS-15 Add a property from the grid
+
+The `+` column and the property list in fancy-grid only show and hide existing properties. Brainstorm users add columns, change their type, and write formulas from the grid.
+
+- `lifecycle.onPropertyCreate?(position)` and a `GridMenu.PropertyCreate` menu the host can override. The host then passes the new `properties` in. `lifecycle.onPropertyChangeKind?` and `onPropertyDelete?` are optional, for the property menu.
