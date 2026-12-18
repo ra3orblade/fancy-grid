@@ -6,7 +6,7 @@
 import type { CSSProperties } from 'react';
 import { DEFAULT_COLUMN_WIDTHS } from '../engine/columns';
 import type { GridMetrics, MetricsInit } from '../types/chrome';
-import { CardSize, RowHeight } from '../types/enums';
+import { CardSize, RowHeight, TimelineScale } from '../types/enums';
 
 export const DEFAULT_METRICS: GridMetrics = {
 	rowHeights: { [RowHeight.Short]: 36, [RowHeight.Medium]: 56, [RowHeight.Tall]: 88 },
@@ -26,6 +26,14 @@ export const DEFAULT_METRICS: GridMetrics = {
 	indentWidth: 20,
 	calendarBarHeight: 24,
 	calendarMaxBars: 3,
+	timelineRowHeight: 36,
+	timelineLabelWidth: 240,
+	timelineDayWidth: {
+		[TimelineScale.Day]: 44,
+		[TimelineScale.Week]: 18,
+		[TimelineScale.Month]: 5,
+		[TimelineScale.Quarter]: 2,
+	},
 };
 
 export function resolveMetrics(init: MetricsInit = {}): GridMetrics {
@@ -41,6 +49,7 @@ export function resolveMetrics(init: MetricsInit = {}): GridMetrics {
 		},
 		boardColumnWidth: { ...d.boardColumnWidth, ...init.boardColumnWidth },
 		galleryCardWidth: { ...d.galleryCardWidth, ...init.galleryCardWidth },
+		timelineDayWidth: { ...d.timelineDayWidth, ...init.timelineDayWidth },
 	};
 }
 

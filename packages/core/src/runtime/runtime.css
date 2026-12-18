@@ -44,6 +44,12 @@
 	--fg-calendar-outside-bg: var(--fg-head-bg);
 	--fg-calendar-day-head: 28px;
 	--fg-calendar-more-height: 22px;
+	--fg-timeline-bar-bg: var(--fg-calendar-bar-bg);
+	--fg-timeline-bar-fg: var(--fg-calendar-bar-fg);
+	--fg-timeline-bar-height: 24px;
+	--fg-timeline-weekend-bg: var(--fg-head-bg);
+	--fg-timeline-today: var(--fg-accent);
+	--fg-timeline-arrow: var(--fg-muted-fg);
 
 	/* Board lanes: a cell taller than this scrolls its cards. */
 	--fg-lane-max-height: 480px;
@@ -2965,4 +2971,207 @@
 	width: 72px;
 	color: var(--fg-muted-fg);
 	font-variant-numeric: tabular-nums;
+}
+
+/* ── Timeline ─────────────────────────────────────────────────────────── */
+
+.fg-timeline {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.fg-timeline-scroll {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.fg-timeline-scroll[data-dragging] {
+	cursor: grabbing;
+	user-select: none;
+}
+
+.fg-timeline-canvas {
+	position: relative;
+}
+
+.fg-timeline-axis {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	border-bottom: 1px solid var(--fg-border);
+	background: var(--fg-head-bg);
+	color: var(--fg-head-fg);
+	font-size: 12px;
+}
+
+.fg-timeline-corner {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	width: var(--fg-timeline-label-width);
+	height: 100%;
+	border-right: 1px solid var(--fg-border);
+	background: var(--fg-head-bg);
+}
+
+.fg-timeline-unit {
+	position: absolute;
+	top: 0;
+	display: flex;
+	align-items: center;
+	height: 100%;
+	padding: 0 6px;
+	overflow: hidden;
+	border-left: 1px solid var(--fg-border);
+	white-space: nowrap;
+}
+
+.fg-timeline-unit[data-current] {
+	color: var(--fg-timeline-today);
+	font-weight: 600;
+}
+
+.fg-timeline-weekends {
+	position: absolute;
+	background-image: linear-gradient(
+		to right,
+		var(--fg-timeline-weekend-bg) 0 calc(var(--fg-timeline-day) * 2),
+		transparent calc(var(--fg-timeline-day) * 2)
+	);
+	background-size: calc(var(--fg-timeline-day) * 7) 100%;
+	background-repeat: repeat-x;
+	pointer-events: none;
+}
+
+.fg-timeline-gridline {
+	position: absolute;
+	width: 0;
+	border-left: 1px solid var(--fg-border);
+	pointer-events: none;
+}
+
+.fg-timeline-today {
+	position: absolute;
+	z-index: 1;
+	width: 0;
+	border-left: 2px solid var(--fg-timeline-today);
+	pointer-events: none;
+}
+
+.fg-timeline-row {
+	position: absolute;
+	left: 0;
+	border-bottom: 1px solid var(--fg-border);
+}
+
+.fg-timeline-row:hover,
+.fg-timeline-row[data-selected] {
+	background: var(--fg-row-hover-bg);
+}
+
+.fg-timeline-row[data-selected] .fg-timeline-label {
+	background: var(--fg-row-selected-bg);
+}
+
+.fg-timeline-label {
+	position: sticky;
+	left: 0;
+	z-index: 2;
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	width: var(--fg-timeline-label-width);
+	height: 100%;
+	padding: 0 12px;
+	overflow: hidden;
+	border: 0;
+	border-right: 1px solid var(--fg-border);
+	background: var(--fg-bg);
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.fg-timeline-label[aria-current] {
+	color: var(--fg-accent);
+}
+
+.fg-timeline-section .fg-timeline-label {
+	background: var(--fg-head-bg);
+	font-weight: 600;
+	cursor: default;
+}
+
+.fg-timeline-section {
+	background: var(--fg-head-bg);
+}
+
+.fg-timeline-bar {
+	position: absolute;
+	top: calc((var(--fg-timeline-row-height) - var(--fg-timeline-bar-height)) / 2);
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	height: var(--fg-timeline-bar-height);
+	padding: 0 8px;
+	overflow: hidden;
+	border-radius: var(--fg-radius);
+	background: var(--fg-timeline-bar-bg);
+	color: var(--fg-timeline-bar-fg);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: grab;
+	touch-action: none;
+}
+
+.fg-timeline-bar[data-dragging] {
+	box-shadow: 0 0 0 2px var(--fg-accent);
+	cursor: grabbing;
+}
+
+.fg-timeline-handle {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.fg-timeline-handle[data-edge="start"] {
+	left: 0;
+}
+
+.fg-timeline-handle[data-edge="end"] {
+	right: 0;
+}
+
+.fg-timeline-bar:hover .fg-timeline-handle {
+	background: var(--fg-accent);
+	opacity: 0.4;
+}
+
+.fg-timeline-arrows {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	overflow: visible;
+	pointer-events: none;
+}
+
+.fg-timeline-arrows path {
+	fill: none;
+	stroke: var(--fg-timeline-arrow);
+	stroke-width: 1.25;
+}
+
+.fg-timeline-arrows marker path {
+	fill: var(--fg-timeline-arrow);
+	stroke: none;
 }

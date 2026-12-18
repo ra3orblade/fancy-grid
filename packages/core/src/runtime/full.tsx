@@ -14,6 +14,7 @@ import { GraphView } from './graph-lazy';
 import { type GridModules, createFancyGrid } from './grid';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
+import { TimelineView } from './timeline-view';
 
 export const ALL_LAYOUTS: GridModules['layouts'] = {
 	[ViewKind.Grid]: GridView,
@@ -23,6 +24,7 @@ export const ALL_LAYOUTS: GridModules['layouts'] = {
 	[ViewKind.Chart]: ChartView,
 	[ViewKind.Graph]: GraphView,
 	[ViewKind.Calendar]: CalendarView,
+	[ViewKind.Timeline]: TimelineView,
 };
 
 export const FancyGrid = createFancyGrid({ layouts: ALL_LAYOUTS, drag: dndKitDrag });

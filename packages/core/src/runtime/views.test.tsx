@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { tasks } from '../engine/fixtures';
+import { properties, statusOptions, tasks } from '../engine/fixtures';
 import { byText, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
 import {
 	CalendarRange,
@@ -11,9 +11,11 @@ import {
 	PropertyKind,
 	RowOpenTrigger,
 	SourceKind,
+	TimelineEdge,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
-import type { ChartState, ViewInit } from '../types/view';
+import type { ChartState, TimelineState, ViewInit } from '../types/view';
 import type { ChartData } from '../types/viz';
 import { BoardView } from './board-view';
 import { CalendarView } from './calendar-view';
@@ -21,6 +23,7 @@ import { ChartView } from './chart-view';
 import { GalleryView } from './gallery-view';
 import { GraphView } from './graph-view';
 import { ListView } from './list-view';
+import { TimelineView } from './timeline-view';
 
 afterEach(cleanup);
 
@@ -49,6 +52,7 @@ describe('view kinds in the store', () => {
 			ViewKind.Chart,
 			ViewKind.Graph,
 			ViewKind.Calendar,
+			ViewKind.Timeline,
 		]);
 		store.setViewKind(ViewKind.Board);
 		expect(store.view).toMatchObject({ kind: ViewKind.Board, groupBy: { key: 'status' } });
@@ -561,5 +565,99 @@ describe('GraphView', () => {
 	it('explains itself where a worker canvas is not available', () => {
 		const { el } = mount({ kind: ViewKind.Graph }, <GraphView />);
 		expect(el.querySelector('.fg-empty')!.textContent).toContain('canvas in a worker');
+	});
+});
+
+describe('TimelineView', () => {
+	const props = [
+		// Coloured options, for the bars.
+		...properties.map((p) =>
+			p.key === 'status' ? { ...p, options: statusOptions.map((o) => ({ ...o, color: 'blue' })) } : p
+		),
+		{ key: 'start', kind: PropertyKind.Date, name: 'Start' },
+		{ key: 'blockedBy', kind: PropertyKind.Reference, name: 'Blocked by', options: [] },
+	];
+	// Each task starts two days before it is due; Design grid waits for Fix login.
+	const records = tasks.map((t) => ({
+		...t,
+		start: t.due ? new Date(new Date(t.due).getTime() - 2 * 86_400_000).toISOString() : null,
+		blockedBy: t.id === 'b' ? ['a'] : [],
+	}));
+	const timeline = (state: Partial<TimelineState> = {}, overrides: Overrides = {}) =>
+		mount(
+			{
+				kind: ViewKind.Timeline,
+				timeline: { startKey: 'start', endKey: 'due', scale: TimelineScale.Day, ...state },
+			},
+			<TimelineView />,
+			{
+				properties: props,
+				source: { kind: SourceKind.Memory, records, getId: (t: { id: string }) => t.id },
+				...overrides,
+			} as Overrides
+		);
+	const bar = (root: ParentNode, id: string) =>
+		root.querySelector<HTMLElement>(`.fg-timeline-bar[data-record="${id}"]`);
+
+	it('draws a row per record and a bar from start to end on a day axis', () => {
+		const { el, store } = timeline();
+		const { metrics } = store;
+		const axis = store.timelineModel.axis;
+		// Every record has a row, the undated one without a bar.
+		expect(texts(el, '.fg-timeline-label .fg-text')).toEqual(tasks.map((t) => t.name));
+		expect(bar(el, 'c')).toBeNull();
+		const a = bar(el, 'a')!;
+		const days = Math.round((new Date(2026, 2, 8).getTime() - axis.from.getTime()) / 86_400_000);
+		const day = metrics.timelineDayWidth[TimelineScale.Day];
+		expect(a.style.left).toBe(`${metrics.timelineLabelWidth + days * day}px`);
+		expect(a.style.width).toBe(`${3 * day}px`);
+		// The axis takes in every bar, today included.
+		expect(axis.from.getTime()).toBeLessThanOrEqual(new Date(2025, 11, 29).getTime());
+	});
+
+	it('moves a bar, or resizes either end, by whole days, keeping the time of day', () => {
+		const { store } = timeline();
+		const ends = (id: string) => {
+			const r = store.getRecord(id) as unknown as { start: string; due: string };
+			return [new Date(r.start).getDate(), new Date(r.due).getDate(), new Date(r.due).getHours()];
+		};
+		act(() => store.moveOnTimeline('a', TimelineEdge.Both, 3));
+		expect(ends('a')).toEqual([11, 13, 9]);
+		act(() => store.moveOnTimeline('a', TimelineEdge.End, 2));
+		expect(ends('a')).toEqual([11, 15, 9]);
+		act(() => store.moveOnTimeline('a', TimelineEdge.Start, 10));
+		// The start stops at the end.
+		expect(ends('a')).toEqual([15, 15, 9]);
+	});
+
+	it('without an end a bar is one day and cannot be resized', () => {
+		const { el, store } = timeline({ endKey: undefined });
+		expect(bar(el, 'a')!.style.width).toBe(`${store.metrics.timelineDayWidth[TimelineScale.Day]}px`);
+		expect(el.querySelector('.fg-timeline-handle')).toBeNull();
+		const a = store.getRecord('a')!;
+		expect(store.canMoveOnTimeline(a, TimelineEdge.Both)).toBe(true);
+		expect(store.canMoveOnTimeline(a, TimelineEdge.End)).toBe(false);
+	});
+
+	it('splits rows into sections, colours bars and draws dependency arrows', () => {
+		const { el } = timeline({ laneKey: 'status', colorKey: 'status', dependencyKey: 'blockedBy' });
+		expect(texts(el, '.fg-timeline-section .fg-timeline-label').map((t) => t.replace(/\d+$/, ''))).toEqual([
+			'To do',
+			'Doing',
+			'Done',
+			'No value',
+		]);
+		expect(bar(el, 'a')!.style.getPropertyValue('--fg-timeline-bar-bg')).not.toBe('');
+		expect(el.querySelectorAll('.fg-timeline-arrows > path')).toHaveLength(1);
+	});
+
+	it('opens a record from its row, and switches scale from the header', () => {
+		const onRecordOpen = vi.fn();
+		const { el, store } = timeline({}, { lifecycle: { onRecordOpen } });
+		click(byText(el, '.fg-timeline-label', 'Design grid'));
+		expect(onRecordOpen.mock.calls[0]![0].id).toBe('b');
+		click(byText(el, '.fg-segmented button', 'Months'));
+		expect(store.view.timeline!.scale).toBe(TimelineScale.Month);
+		expect(el.querySelector('.fg-timeline-weekends')).toBeNull();
 	});
 });

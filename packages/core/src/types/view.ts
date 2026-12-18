@@ -24,6 +24,7 @@ import type {
 	GroupOrder,
 	RowHeight,
 	SortDirection,
+	TimelineScale,
 	ViewKind,
 } from './enums';
 import type { ChartData } from './viz';
@@ -140,6 +141,24 @@ export interface CalendarState {
 	weekStart?: number;
 }
 
+/** Options of the timeline layout. */
+export interface TimelineState {
+	/** Date property a bar starts on. Unset only when there is none. */
+	startKey?: string;
+	/** Date property a bar ends on. Unset: one day, and bars cannot be resized. */
+	endKey?: string;
+	/** Split the rows into sections by this single-valued property. */
+	laneKey?: string;
+	scale: TimelineScale;
+	showToday: boolean;
+	/** Shade Saturdays and Sundays (day and week scales). */
+	showWeekends: boolean;
+	/** Select property whose option colours the bars. */
+	colorKey?: string;
+	/** Reference property naming the records a record waits for: drawn as arrows. */
+	dependencyKey?: string;
+}
+
 /** Options of the graph layout. */
 export interface GraphState {
 	/** Properties whose values become links. */
@@ -173,15 +192,19 @@ export interface ViewState {
 	chart?: ChartState;
 	graph?: GraphState;
 	calendar?: CalendarState;
+	timeline?: TimelineState;
 }
 
 /** Loose shape accepted in `views.initial`; normalised against the properties. */
-export type ViewInit = Partial<Omit<ViewState, 'properties' | 'filter' | 'card' | 'chart' | 'graph' | 'calendar'>> & {
+export type ViewInit = Partial<
+	Omit<ViewState, 'properties' | 'filter' | 'card' | 'chart' | 'graph' | 'calendar' | 'timeline'>
+> & {
 	id: string;
 	card?: Partial<CardState>;
 	chart?: Partial<ChartState>;
 	graph?: Partial<GraphState>;
 	calendar?: Partial<CalendarState>;
+	timeline?: Partial<TimelineState>;
 	properties?: Array<Partial<ViewProperty> & { key: string }>;
 	filter?: FilterGroup;
 };
@@ -278,6 +301,14 @@ export interface CalendarViewConfig<TRecord = any> {
 	render?: (record: TRecord, ctx: GridCtx<TRecord>) => ReactNode;
 }
 
+/** Developer-side options of the timeline layout. */
+export interface TimelineViewConfig<TRecord = any> {
+	/** Scales offered in the timeline's header. Default every `TimelineScale`; fewer than two hides the switch. */
+	scales?: TimelineScale[];
+	/** Draws a record's bar instead of its title. */
+	render?: (record: TRecord, ctx: GridCtx<TRecord>) => ReactNode;
+}
+
 export interface ViewsConfig<TRecord = any> {
 	/** List rows drawn by the host. */
 	list?: RecordViewConfig<TRecord>;
@@ -288,6 +319,7 @@ export interface ViewsConfig<TRecord = any> {
 	chart?: ChartViewConfig<TRecord>;
 	graph?: GraphViewConfig;
 	calendar?: CalendarViewConfig<TRecord>;
+	timeline?: TimelineViewConfig<TRecord>;
 	/**
 	 * Makes `ViewKind.Custom` available: views of that kind render through it.
 	 * Several host layouts: a record keyed by a host id; a view picks one with

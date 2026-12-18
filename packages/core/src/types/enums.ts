@@ -23,6 +23,8 @@ export enum ViewKind {
 	Grid = 'grid',
 	/** Records placed on their dates: a day, week, month, year or agenda. */
 	Calendar = 'calendar',
+	/** A row per record with a bar along a time axis. */
+	Timeline = 'timeline',
 	/** One line per record: title plus its filled properties. */
 	List = 'list',
 	/** A column of cards per group; needs a grouped view. */
@@ -298,6 +300,22 @@ export enum CalendarRange {
 	Agenda = 'agenda',
 }
 
+/** The unit of a timeline's axis (`TimelineState.scale`). */
+export enum TimelineScale {
+	Day = 'day',
+	Week = 'week',
+	Month = 'month',
+	Quarter = 'quarter',
+}
+
+/** What part of a timeline bar a drag holds. */
+export enum TimelineEdge {
+	/** The whole bar: both ends move. */
+	Both = 'both',
+	Start = 'start',
+	End = 'end',
+}
+
 export enum GridMenu {
 	CellSelect = 'fg.cellSelect',
 	CellReference = 'fg.cellReference',
@@ -413,6 +431,7 @@ export enum GridIcon {
 	ViewChart = 'view.chart',
 	ViewGraph = 'view.graph',
 	ViewCalendar = 'view.calendar',
+	ViewTimeline = 'view.timeline',
 	ViewCustom = 'view.custom',
 	// Toolbar and menus.
 	Search = 'search',

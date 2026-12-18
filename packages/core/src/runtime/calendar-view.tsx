@@ -22,7 +22,7 @@ import {
 	startOfDay,
 } from '../engine/calendar';
 import { Segmented } from '../menus/controls';
-import { CalendarRange, GridIcon, GridMenu } from '../types/enums';
+import { CalendarRange, GridIcon, GridMenu, LineKind } from '../types/enums';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph } from './icons';
 import type { GridState, GridStore } from './store';
@@ -322,7 +322,9 @@ function YearGrid<TRecord>({
 
 // ── Agenda ──────────────────────────────────────────────────────────────
 
-type AgendaLine<TRecord> = { kind: 'day'; day: Date } | { kind: 'record'; day: Date; record: TRecord };
+type AgendaLine<TRecord> =
+	| { kind: LineKind.GroupHeader; day: Date }
+	| { kind: LineKind.Record; day: Date; record: TRecord };
 
 function Agenda<TRecord>({
 	store,
@@ -343,8 +345,8 @@ function Agenda<TRecord>({
 			const day = addCalendarDays(from, i);
 			const on = spans.filter(({ span }) => span.start <= day && day <= span.end);
 			if (!on.length) continue;
-			out.push({ kind: 'day', day });
-			for (const { item } of on) out.push({ kind: 'record', day, record: item });
+			out.push({ kind: LineKind.GroupHeader, day });
+			for (const { item } of on) out.push({ kind: LineKind.Record, day, record: item });
 		}
 		return out;
 	}, [from, days, spans]);
@@ -352,7 +354,7 @@ function Agenda<TRecord>({
 	const virtualizer = useVirtualizer({
 		count: lines.length,
 		getScrollElement: () => scrollRef.current,
-		estimateSize: (i) => (lines[i]!.kind === 'day' ? 36 : store.metrics.listRowHeight),
+		estimateSize: (i) => (lines[i]!.kind === LineKind.GroupHeader ? 36 : store.metrics.listRowHeight),
 		overscan: 8,
 	});
 	const locale = store.calendarLocale;
@@ -366,7 +368,7 @@ function Agenda<TRecord>({
 				{virtualizer.getVirtualItems().map((item) => {
 					const line = lines[item.index]!;
 					const style = { transform: `translateY(${item.start}px)` };
-					if (line.kind === 'day') {
+					if (line.kind === LineKind.GroupHeader) {
 						return (
 							<div
 								key={item.key}

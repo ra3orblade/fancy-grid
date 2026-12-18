@@ -21,6 +21,7 @@ import {
 	GroupOrder,
 	PropertyKind,
 	SortDirection,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { FilterGroup } from '../types/view';
@@ -607,6 +608,7 @@ describe('view settings menu', () => {
 			'Chart',
 			'Graph',
 			'Calendar',
+			'Timeline',
 		]);
 		expect(byText(el, '.fg-menu-row span', 'Row height')).toBeDefined();
 
@@ -686,6 +688,7 @@ describe('view settings menu', () => {
 			'Chart',
 			'Graph',
 			'Calendar',
+			'Timeline',
 		]);
 	});
 
@@ -719,6 +722,7 @@ describe('view settings menu', () => {
 			'Chart',
 			'Graph',
 			'Calendar',
+			'Timeline',
 			'Timeline',
 		]);
 	});
@@ -851,5 +855,37 @@ describe('chart and graph settings', () => {
 			weekStart: 3,
 		});
 		expect(store.calendarWeekStart).toBe(3);
+	});
+
+	it('edits a timeline: dates, sections, colour, arrows and switches', () => {
+		const props = [
+			...properties,
+			{ key: 'start', kind: PropertyKind.Date, name: 'Start' },
+			{ key: 'blockedBy', kind: PropertyKind.Reference, name: 'Blocked by', options: [] },
+		] as typeof properties;
+		const { el, store } = openFor(ViewKind.Timeline, { properties: props });
+		expect(store.view.timeline).toMatchObject({ startKey: 'due', endKey: undefined, scale: TimelineScale.Week });
+		change(select(el, 'Start date'), 'start');
+		change(select(el, 'End date'), 'due');
+		change(select(el, 'Sections by'), 'status');
+		change(select(el, 'Colour by'), 'status');
+		change(select(el, 'Arrows from'), 'blockedBy');
+		// Only single-valued kinds that may group make sections; only selects colour.
+		expect(texts(el, 'select[aria-label="Sections by"] option')).not.toContain('Tags');
+		expect(texts(el, 'select[aria-label="Colour by"] option')).toEqual(['None', 'Status']);
+		click(el.querySelector('[role="switch"][aria-label="Shade weekends"]'));
+		expect(store.view.timeline).toMatchObject({
+			startKey: 'start',
+			endKey: 'due',
+			laneKey: 'status',
+			colorKey: 'status',
+			dependencyKey: 'blockedBy',
+			showWeekends: false,
+			showToday: true,
+		});
+		// No sections when grouping is off.
+		cleanup();
+		const off = openFor(ViewKind.Timeline, { properties: props, features: { grouping: false } });
+		expect(select(off.el, 'Sections by')).toBeNull();
 	});
 });

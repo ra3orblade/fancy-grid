@@ -10,6 +10,7 @@ import {
 	PropertyKind,
 	RowHeight,
 	SortDirection,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
@@ -304,6 +305,16 @@ describe('view', () => {
 			chart: base.chart!,
 			graph: base.graph!,
 			calendar: { dateKey: 'due', endKey: undefined, range: CalendarRange.Week, weekStart: 0 },
+			timeline: {
+				startKey: 'due',
+				endKey: undefined,
+				laneKey: 'status',
+				scale: TimelineScale.Month,
+				showToday: false,
+				showWeekends: false,
+				colorKey: 'status',
+				dependencyKey: undefined,
+			},
 		};
 		const again = normalizeView(full, properties) as unknown as Record<string, unknown>;
 		for (const [key, value] of Object.entries(full)) expect([key, again[key]]).toEqual([key, value]);

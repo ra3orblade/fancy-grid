@@ -11,6 +11,8 @@ import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from 
 import { isOffered } from '../engine/columns';
 import { conditionNeedsValue, conditionsFor, flattenRules, isFilterGroup } from '../engine/filter';
 import { graphColorProperties, graphLinkProperties } from '../engine/graph';
+import { canLane } from '../engine/group';
+import { timelineColorProperties, timelineDependencyProperties } from '../engine/timeline';
 import { resolveOptions, toIdList, toTime } from '../engine/values';
 import {
 	appendFilterNode,
@@ -19,6 +21,7 @@ import {
 	normalizeCalendar,
 	normalizeChart,
 	normalizeGraph,
+	normalizeTimeline,
 	uid,
 	updateFilterNode,
 } from '../engine/view';
@@ -53,6 +56,7 @@ import type {
 	FilterRule,
 	GraphState,
 	SortRule,
+	TimelineState,
 	ViewState,
 } from '../types/view';
 import { MenuSearch, Segmented, Select, Switch, useAutoFocus } from './controls';
@@ -1167,6 +1171,83 @@ function CalendarSettings({ grid, view }: { grid: GridMenuData['grid']; view: Vi
 	);
 }
 
+function TimelineSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
+	const store = storeOf(grid);
+	const timeline = view.timeline ?? normalizeTimeline(undefined, grid.properties);
+	const set = (patch: Partial<TimelineState>) =>
+		grid.updateView({ timeline: normalizeTimeline({ ...timeline, ...patch }, grid.properties) }, view.id);
+	const dates = calendarProperties(grid.properties);
+	const { grouping } = store.features;
+	const lanes =
+		grouping.enabled && grouping.lanes
+			? grid.properties.filter((p) => isOffered(p) && canLane(p, grouping.allowedKinds))
+			: [];
+	const colors = timelineColorProperties(grid.properties);
+	const dependencies = timelineDependencyProperties(grid.properties);
+	const choices = (list: PropertySpec[], none: string) => [
+		{ value: '', label: none },
+		...list.map((p) => ({ value: p.key, label: String(p.name) })),
+	];
+	return (
+		<div className="fg-menu-section">
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('timelineStart')}
+				value={timeline.startKey ?? ''}
+				options={dates.map((p) => ({ value: p.key, label: String(p.name) }))}
+				onChange={(startKey) => set({ startKey })}
+			/>
+			<SelectRow
+				icons={grid.config.icons}
+				label={grid.t('timelineEnd')}
+				value={timeline.endKey ?? ''}
+				options={choices(
+					dates.filter((p) => p.key !== timeline.startKey),
+					grid.t('timelineNoEnd')
+				)}
+				onChange={(endKey) => set({ endKey: endKey || undefined })}
+			/>
+			{lanes.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineLanes')}
+					value={timeline.laneKey ?? ''}
+					options={choices(lanes, grid.t('timelineNoLanes'))}
+					onChange={(laneKey) => set({ laneKey: laneKey || undefined })}
+				/>
+			) : null}
+			{colors.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineColor')}
+					value={timeline.colorKey ?? ''}
+					options={choices(colors, grid.t('timelineColorNone'))}
+					onChange={(colorKey) => set({ colorKey: colorKey || undefined })}
+				/>
+			) : null}
+			{dependencies.length ? (
+				<SelectRow
+					icons={grid.config.icons}
+					label={grid.t('timelineDependencies')}
+					value={timeline.dependencyKey ?? ''}
+					options={choices(dependencies, grid.t('timelineDependenciesNone'))}
+					onChange={(dependencyKey) => set({ dependencyKey: dependencyKey || undefined })}
+				/>
+			) : null}
+			<SwitchRow
+				label={grid.t('timelineShowToday')}
+				checked={timeline.showToday}
+				onChange={(showToday) => set({ showToday })}
+			/>
+			<SwitchRow
+				label={grid.t('timelineShowWeekends')}
+				checked={timeline.showWeekends}
+				onChange={(showWeekends) => set({ showWeekends })}
+			/>
+		</div>
+	);
+}
+
 function GraphSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewState }) {
 	const graph = view.graph ?? normalizeGraph(undefined, grid.properties);
 	const set = (patch: Partial<GraphState>) => grid.updateView({ graph: { ...graph, ...patch } }, view.id);
@@ -1288,6 +1369,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 			{view.kind === ViewKind.Chart ? <ChartSettings grid={grid} view={view} /> : null}
 			{view.kind === ViewKind.Graph ? <GraphSettings grid={grid} view={view} /> : null}
 			{view.kind === ViewKind.Calendar ? <CalendarSettings grid={grid} view={view} /> : null}
+			{view.kind === ViewKind.Timeline ? <TimelineSettings grid={grid} view={view} /> : null}
 			{hasCards ? (
 				<div className="fg-menu-section">
 					<div className="fg-menu-row">

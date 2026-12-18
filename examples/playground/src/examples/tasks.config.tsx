@@ -15,6 +15,7 @@ import {
 	PropertyKind,
 	SortDirection,
 	SourceKind,
+	TimelineScale,
 	ViewKind,
 	defineGrid,
 } from '@react-fancy-grid/core';
@@ -177,6 +178,20 @@ export const tasksGrid = defineGrid<Task>({
 				calendar: { dateKey: 'start', endKey: 'due', range: CalendarRange.Month },
 			},
 			{
+				// A bar per task from Start to Due, in sections by status, with arrows from blockers.
+				id: 'timeline',
+				name: 'Timeline',
+				kind: ViewKind.Timeline,
+				timeline: {
+					startKey: 'start',
+					endKey: 'due',
+					laneKey: 'status',
+					colorKey: 'status',
+					dependencyKey: 'blockedBy',
+					scale: TimelineScale.Day,
+				},
+			},
+			{
 				// Rules that compare with now and with a value the host supplies (filterContext).
 				id: 'mine',
 				name: 'Mine, overdue',
@@ -197,7 +212,7 @@ export const tasksGrid = defineGrid<Task>({
 				},
 			},
 		],
-		storage: { key: 'playground.tasks.views.v8' },
+		storage: { key: 'playground.tasks.views.v9' },
 		// A computed cover, offered in the gallery settings beside the file property.
 		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.

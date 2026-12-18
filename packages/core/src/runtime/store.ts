@@ -42,13 +42,15 @@ import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, 
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
 import { moveIds, nextHeaderSort } from '../engine/sort';
-import { formatValue, getValue, isEmptyValue, setValue } from '../engine/values';
+import { type TimelineAxis, draggedSpan, timelineAxis } from '../engine/timeline';
+import { formatValue, getValue, isEmptyValue, resolveOptions, setValue, toIdList } from '../engine/values';
 import {
 	type CustomViewEntry,
 	calendarProperties,
 	customViewOf,
 	customViews,
 	normalizeCalendar,
+	normalizeTimeline,
 	normalizeView,
 	normalizeViews,
 	uid,
@@ -67,11 +69,14 @@ import {
 	GridMenu,
 	HeaderClick,
 	InsertPlacement,
+	LineKind,
 	NavDirection,
 	RowHeight,
 	RowOpenTrigger,
 	SelectionMode,
 	SourceEventKind,
+	TimelineEdge,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
@@ -84,6 +89,7 @@ import type {
 	FilterGroup,
 	GroupByState,
 	SortRule,
+	TimelineState,
 	ViewInit,
 	ViewProperty,
 	ViewState,
@@ -140,6 +146,18 @@ export interface StoreDeps {
 
 const UNGROUPED = '';
 const EMPTY_BUCKET: Bucket = { records: [], hasMore: false, loading: false };
+
+/** A timeline row: a lane's heading, or a record with the days its bar covers (null: no start date). */
+export type TimelineRow<TRecord> =
+	| { kind: LineKind.GroupHeader; group: GroupInfo }
+	| { kind: LineKind.Record; record: TRecord; span: DaySpan | null };
+
+export interface TimelineModel<TRecord> {
+	rows: TimelineRow<TRecord>[];
+	/** Record id → the days its bar covers. */
+	spans: Map<string, DaySpan>;
+	axis: TimelineAxis;
+}
 
 function memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
 	let lastArgs: A | undefined;
@@ -811,7 +829,12 @@ export class GridStore<TRecord = any> {
 
 	/** Charts, graphs and calendars draw every record at once: they ignore grouping. */
 	isFlat(view: ViewState = this.view): boolean {
-		return view.kind === ViewKind.Chart || view.kind === ViewKind.Graph || view.kind === ViewKind.Calendar;
+		return (
+			view.kind === ViewKind.Chart ||
+			view.kind === ViewKind.Graph ||
+			view.kind === ViewKind.Calendar ||
+			view.kind === ViewKind.Timeline
+		);
 	}
 
 	/** True while some records of the view are not loaded yet (remote and paged store sources). */
@@ -895,7 +918,8 @@ export class GridStore<TRecord = any> {
 			if (kind === ViewKind.Custom) return this.customViews.length > 0;
 			if (kind === ViewKind.Chart) return chartCategoryProperties(this.config.properties).length > 0;
 			if (kind === ViewKind.Graph) return graphLinkProperties(this.config.properties).length > 0;
-			if (kind === ViewKind.Calendar) return calendarProperties(this.config.properties).length > 0;
+			if (kind === ViewKind.Calendar || kind === ViewKind.Timeline)
+				return calendarProperties(this.config.properties).length > 0;
 			return true;
 		});
 	}
@@ -1269,15 +1293,181 @@ export class GridStore<TRecord = any> {
 	/** Move a record by whole days, its end with it, so it keeps its length. */
 	moveOnCalendar = (recordId: string, days: number): void => {
 		const record = this.getRecord(recordId);
-		const date = this.calendarDateProperty;
-		if (!record || !date || !days || !this.canMoveOnCalendar(record)) return;
-		const changes: Record<string, unknown> = { [date.key]: shiftDateValue(getValue(record, date), days) };
-		const end = this.calendarEndProperty;
-		if (end) {
+		if (!record || !this.canMoveOnCalendar(record)) return;
+		this.shiftDates(recordId, this.calendarDateProperty, this.calendarEndProperty, days, days);
+	};
+
+	/**
+	 * Shift a record's start and end values by whole days, each in its own
+	 * format and keeping its time. An empty end starts from the start's
+	 * value; when only the start moves, an empty end stays empty.
+	 */
+	private shiftDates(
+		recordId: string,
+		start: PropertySpec<TRecord> | undefined,
+		end: PropertySpec<TRecord> | undefined,
+		startDays: number,
+		endDays: number
+	): void {
+		const record = this.getRecord(recordId);
+		if (!record || !start || (!startDays && !endDays)) return;
+		const from = getValue(record, start);
+		const changes: Record<string, unknown> = {};
+		if (startDays) changes[start.key] = shiftDateValue(from, startDays);
+		if (end && endDays) {
 			const value = getValue(record, end);
-			if (!isEmptyValue(value, end)) changes[end.key] = shiftDateValue(value, days);
+			changes[end.key] = shiftDateValue(isEmptyValue(value, end) ? from : value, endDays);
 		}
 		this.updateRecords([{ id: recordId, changes: changes as Partial<TRecord> }]);
+	}
+
+	// ── Timeline ────────────────────────────────────────────────────────
+
+	/** The view's timeline options, defaults filled in. */
+	get timeline(): TimelineState {
+		return this.view.timeline ?? normalizeTimeline(undefined, this.config.properties);
+	}
+
+	get timelineStartProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.startKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	get timelineEndProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.endKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** The property the rows are split by, when lanes are on and its kind may group. */
+	get timelineLaneProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.laneKey;
+		const { grouping } = this.features;
+		if (!key || !grouping.enabled || !grouping.lanes) return undefined;
+		const property = this.propMap.get(key);
+		return property && canLane(property, grouping.allowedKinds) ? property : undefined;
+	}
+
+	setTimeline = (patch: Partial<TimelineState>): void => {
+		this.updateView({ timeline: normalizeTimeline({ ...this.timeline, ...patch }, this.config.properties) });
+	};
+
+	/** Property whose first option colours a record's bar, if any. */
+	get timelineColorProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.colorKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** Property naming the records a record waits for, if any. */
+	get timelineDependencyProperty(): PropertySpec<TRecord> | undefined {
+		const key = this.timeline.dependencyKey;
+		return key ? this.propMap.get(key) : undefined;
+	}
+
+	/** Option id → colour, of the colour property. */
+	private timelineColorsMemo = memo((property: PropertySpec<TRecord> | undefined) => {
+		const out = new Map<string, string | undefined>();
+		if (property) for (const option of resolveOptions(property, this.ctx)) out.set(option.id, option.color);
+		return out;
+	});
+
+	/** The colour of a record's bar: its colour option's, else none. */
+	timelineColor(record: TRecord): string | undefined {
+		const property = this.timelineColorProperty;
+		if (!property) return undefined;
+		const id = toIdList(getValue(record, property))[0];
+		return id === undefined ? undefined : this.timelineColorsMemo(property).get(id);
+	}
+
+	/** Ids of the records a record waits for. */
+	timelineDependencies(record: TRecord): string[] {
+		const property = this.timelineDependencyProperty;
+		return property ? toIdList(getValue(record, property)) : [];
+	}
+
+	/** Scales the header offers (`views.timeline.scales`). */
+	get timelineScales(): TimelineScale[] {
+		return this.config.views?.timeline?.scales ?? Object.values(TimelineScale);
+	}
+
+	private timelineMemo = memo(
+		(
+			records: TRecord[],
+			start: PropertySpec<TRecord> | undefined,
+			end: PropertySpec<TRecord> | undefined,
+			lane: PropertySpec<TRecord> | undefined,
+			scale: TimelineScale,
+			weekStart: number
+		): TimelineModel<TRecord> => {
+			const spanOfRecord = (record: TRecord) =>
+				start ? spanOf(getValue(record, start), end ? getValue(record, end) : undefined) : null;
+			const rows: TimelineRow<TRecord>[] = [];
+			const spans = new Map<string, DaySpan>();
+			const add = (record: TRecord) => {
+				const span = spanOfRecord(record);
+				if (span) spans.set(this.adapter.getId(record), span);
+				rows.push({ kind: LineKind.Record, record, span });
+			};
+			if (lane) {
+				const { lanes, laneOf } = laneGroups(records, lane, this.adapter.getId, undefined, {
+					ctx: this.ctx,
+					showEmpty: false,
+				});
+				for (const group of lanes) {
+					rows.push({ kind: LineKind.GroupHeader, group });
+					for (const record of records) if (laneOf.get(this.adapter.getId(record)) === group.id) add(record);
+				}
+			} else for (const record of records) add(record);
+			const axis = timelineAxis([...spans.values()], scale, { weekStart });
+			return { rows, spans, axis };
+		}
+	);
+
+	/** Rows, record spans and the time axis of the timeline, over the loaded records. */
+	get timelineModel(): TimelineModel<TRecord> {
+		const start = this.timelineStartProperty;
+		const weekStart = (start as { weekStart?: number } | undefined)?.weekStart ?? 1;
+		return this.timelineMemo(
+			this.records,
+			start,
+			this.timelineEndProperty,
+			this.timelineLaneProperty,
+			this.timeline.scale,
+			weekStart
+		);
+	}
+
+	/** The record's start may change; for its end to move too, the end must as well. */
+	canMoveOnTimeline(record: TRecord, edge: TimelineEdge): boolean {
+		const start = this.timelineStartProperty;
+		const end = this.timelineEndProperty;
+		if (!start) return false;
+		const startOk = this.canEdit(record, start.key);
+		const endOk = !!end && this.canEdit(record, end.key);
+		switch (edge) {
+			case TimelineEdge.Start:
+				return startOk && !!end;
+			case TimelineEdge.End:
+				return endOk;
+			default:
+				return startOk && (!end || endOk);
+		}
+	}
+
+	/** Move a bar by days, or one of its ends; an end never passes the other. */
+	moveOnTimeline = (recordId: string, edge: TimelineEdge, days: number): void => {
+		const record = this.getRecord(recordId);
+		const span = this.timelineModel.spans.get(recordId);
+		if (!record || !span || !days || !this.canMoveOnTimeline(record, edge)) return;
+		const next = draggedSpan(span, edge, days);
+		const start = this.timelineStartProperty;
+		const end = this.timelineEndProperty;
+		this.shiftDates(
+			recordId,
+			start,
+			end,
+			daysBetween(span.start, next.start),
+			end ? daysBetween(span.end, next.end) : 0
+		);
 	};
 
 	/** A new record on a day. */

@@ -693,6 +693,77 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Timeline (ViewKind.Timeline) ───────────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Timeline')?.click()
+	);
+	await page.waitForSelector('.fg-timeline-bar');
+	await sleep(300);
+	const shots = process.env.SHOTS ?? '/tmp';
+	await page.screenshot({ path: `${shots}/timeline.png` });
+	expect(
+		'timeline: a section heads the rows',
+		await page.$$eval('.fg-timeline-section', (l) => l.length),
+		(n) => n >= 1
+	);
+	expect('timeline: bars are drawn', await page.$$eval('.fg-timeline-bar', (l) => l.length), (n) => n > 5);
+	expect('timeline: rows are virtualised', await page.$$eval('.fg-timeline-row', (l) => l.length), (n) => n < 100);
+	expect(
+		'timeline: arrows from blockers',
+		await page.$$eval('.fg-timeline-arrows > path', (l) => l.length),
+		(n) => n > 0
+	);
+	expect('timeline: today is marked', await page.$$eval('.fg-timeline-today', (l) => l.length), 1);
+
+	// A bar in view, away from the label column.
+	const pick = await page.evaluate(() => {
+		const scroll = document.querySelector('.fg-timeline-scroll').getBoundingClientRect();
+		const bar = [...document.querySelectorAll('.fg-timeline-bar')].find((b) => {
+			const r = b.getBoundingClientRect();
+			return (
+				r.left > scroll.left + 300 &&
+				r.right < scroll.right - 200 &&
+				r.width > 60 &&
+				r.top > scroll.top + 40 &&
+				r.bottom < scroll.bottom
+			);
+		});
+		const r = bar.getBoundingClientRect();
+		return { id: bar.dataset.record, x: r.left, y: r.top + r.height / 2, width: r.width };
+	});
+	const box = () =>
+		page.$eval(`.fg-timeline-bar[data-record="${pick.id}"]`, (b) => {
+			const r = b.getBoundingClientRect();
+			return { left: r.left, width: r.width };
+		});
+	const day = await page.evaluate(() =>
+		Number.parseFloat(
+			getComputedStyle(document.querySelector('.fg-timeline-scroll')).getPropertyValue('--fg-timeline-day')
+		)
+	);
+	// Move: grab the middle, two days right.
+	await page.mouse.move(pick.x + pick.width / 2, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(pick.x + pick.width / 2 + day * 2, pick.y, { steps: 6 });
+	await page.mouse.up();
+	await sleep(300);
+	const moved = await box();
+	expect('timeline: dragging a bar moves it two days', Math.round((moved.left - pick.x) / day), 2);
+	expect('timeline: moving keeps the length', Math.round(moved.width - pick.width), 0);
+	// Resize: pull the end one day further.
+	await page.mouse.move(moved.left + moved.width - 2, pick.y);
+	await page.mouse.down();
+	await page.mouse.move(moved.left + moved.width - 2 + day, pick.y, { steps: 6 });
+	await page.mouse.up();
+	await sleep(300);
+	const resized = await box();
+	expect('timeline: dragging the end resizes it', Math.round((resized.width - moved.width) / day), 1);
+	expect('timeline: resizing the end keeps the start', Math.round(resized.left - moved.left), 0);
+	await page.close();
+}
+
 // ── Board lanes (GroupByState.laneKey) ────────────────────────────────
 {
 	const page = await open('tasks');

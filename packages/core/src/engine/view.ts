@@ -16,6 +16,7 @@ import {
 	GroupOrder,
 	PropertyKind,
 	RowHeight,
+	TimelineScale,
 	ViewKind,
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
@@ -26,6 +27,7 @@ import type {
 	FilterGroup,
 	FilterNode,
 	GraphState,
+	TimelineState,
 	ViewInit,
 	ViewProperty,
 	ViewState,
@@ -34,6 +36,8 @@ import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from 
 import { DEFAULT_COLUMN_WIDTHS, defaultWidth, flexWeight, isOffered } from './columns';
 import { emptyFilter, isFilterGroup } from './filter';
 import { defaultLinkKeys, graphColorProperties, graphLinkProperties } from './graph';
+import { canLane } from './group';
+import { timelineColorProperties, timelineDependencyProperties } from './timeline';
 
 let seq = 0;
 /** Short unique id for rules, views and groups. */
@@ -160,6 +164,31 @@ export function normalizeCalendar(init: Partial<CalendarState> | undefined, prop
 	};
 }
 
+/** Timeline options with defaults filled in and removed properties dropped. */
+export function normalizeTimeline(init: Partial<TimelineState> | undefined, properties: PropertySpec[]): TimelineState {
+	const dates = calendarProperties(properties);
+	const date = (key: string | undefined) => !!key && dates.some((p) => p.key === key);
+	const offered = properties.filter(isOffered);
+	const of = (key: string | undefined, test: (p: PropertySpec) => boolean) =>
+		key && offered.some((p) => p.key === key && test(p)) ? key : undefined;
+	const among = (key: string | undefined, list: PropertySpec[]) =>
+		key && list.some((p) => p.key === key) ? key : undefined;
+	const startKey = date(init?.startKey) ? init!.startKey : dates[0]?.key;
+	return {
+		startKey,
+		endKey: date(init?.endKey) && init!.endKey !== startKey ? init!.endKey : undefined,
+		// Any property a record has one value of; the store also applies `features.grouping.allowedKinds`.
+		laneKey: of(init?.laneKey, (p) => canLane(p, ALL_KINDS)),
+		scale: pick(Object.values(TimelineScale), init?.scale, TimelineScale.Week),
+		showToday: init?.showToday ?? true,
+		showWeekends: init?.showWeekends ?? true,
+		colorKey: among(init?.colorKey, timelineColorProperties(properties)),
+		dependencyKey: among(init?.dependencyKey, timelineDependencyProperties(properties)),
+	};
+}
+
+const ALL_KINDS = Object.values(PropertyKind);
+
 export function normalizeView(init: ViewInit, properties: PropertySpec[], options: NormalizeOptions = {}): ViewState {
 	const keys = new Set(properties.filter(isOffered).map((p) => p.key));
 	const frozenMax = options.frozenMax ?? Number.POSITIVE_INFINITY;
@@ -201,6 +230,7 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 		chart: normalizeChart(init.chart, properties),
 		graph: normalizeGraph(init.graph, properties),
 		calendar: normalizeCalendar(init.calendar, properties),
+		timeline: normalizeTimeline(init.timeline, properties),
 	};
 }
 

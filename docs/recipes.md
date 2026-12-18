@@ -164,6 +164,31 @@ Interactions:
 
 The view settings pick the date, the end and the first weekday (`weekStart`). Unset, the week starts where the date property's `weekStart` says, else on Monday. `views.calendar.render` draws a record's bar and agenda entry. Colours and sizes come from `--fg-calendar-*` tokens and the two metrics.
 
+## Timeline
+
+```ts
+views: {
+	timeline: { scales: [TimelineScale.Day, TimelineScale.Week, TimelineScale.Month] },
+	initial: [{
+		id: 'plan',
+		name: 'Timeline',
+		kind: ViewKind.Timeline,
+		timeline: { startKey: 'start', endKey: 'due', laneKey: 'status', colorKey: 'status', dependencyKey: 'blockedBy' },
+	}],
+}
+```
+
+`ViewKind.Timeline` draws a row per record, with a bar from `startKey` to `endKey` along a time axis.
+- **Axis:** `scale` (`Day`, `Week`, `Month`, `Quarter`) sets the unit. The axis spans every bar and today. A record without a start date keeps its row, without a bar.
+- **Virtualisation:** rows are virtualised down and the axis is virtualised across, unit by unit.
+- **Dragging:** dragging a bar moves the record by whole days. Dragging either end resizes it, and an end never passes the other. Values keep their stored format and time of day. Without an `endKey` a bar is one day long and cannot be resized.
+- **Sections:** `laneKey` splits the rows by a single-valued property, as board lanes do (`features.grouping.lanes` and `allowedKinds`).
+- **Colour:** `colorKey` colours each bar with its select option.
+- **Arrows:** `dependencyKey`, a reference property, draws an arrow from each record a record waits for.
+- **Today and weekends:** `showToday` draws today's line. `showWeekends` shades weekends on the day and week scales.
+
+The view settings edit every field, and the header switches scale. Sizes come from the metrics `timelineRowHeight`, `timelineLabelWidth` and `timelineDayWidth` (per scale). Colours come from the `--fg-timeline-*` tokens. `views.timeline.render` draws a bar's content.
+
 ## Board swimlanes
 
 ```ts

@@ -20,6 +20,7 @@ import {
 	CaretLeft,
 	CaretRight,
 	ChartBar,
+	ChartBarHorizontal,
 	Check,
 	CheckSquare,
 	Columns,
@@ -85,6 +86,7 @@ export const DEFAULT_ICONS: Record<GridIcon, IconComponent> = {
 	[GridIcon.ViewChart]: icon(ChartBar),
 	[GridIcon.ViewGraph]: icon(Graph),
 	[GridIcon.ViewCalendar]: icon(CalendarBlank),
+	[GridIcon.ViewTimeline]: icon(ChartBarHorizontal),
 	[GridIcon.ViewCustom]: icon(Table),
 	[GridIcon.Search]: icon(MagnifyingGlass),
 	[GridIcon.Filter]: icon(Funnel),
@@ -149,6 +151,7 @@ export const VIEW_ICONS: Record<ViewKind, GridIcon> = {
 	[ViewKind.Chart]: GridIcon.ViewChart,
 	[ViewKind.Graph]: GridIcon.ViewGraph,
 	[ViewKind.Calendar]: GridIcon.ViewCalendar,
+	[ViewKind.Timeline]: GridIcon.ViewTimeline,
 	[ViewKind.Custom]: GridIcon.ViewCustom,
 };
 

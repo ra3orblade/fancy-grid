@@ -6,7 +6,7 @@
 import type { IconParam } from '@react-fancy-menus/core/types';
 import type { ReactNode } from 'react';
 import type { GridCtx } from './context';
-import type { CardSize, GridHeight, PropertyKind, RowHeight, ToolbarItemKind } from './enums';
+import type { CardSize, GridHeight, PropertyKind, RowHeight, TimelineScale, ToolbarItemKind } from './enums';
 
 interface ToolbarItemBase {
 	/** Stable key; defaults to the kind. */
@@ -109,6 +109,12 @@ export interface GridMetrics {
 	calendarBarHeight: number;
 	/** Bars a month or week cell stacks before the rest go under "+N more". */
 	calendarMaxBars: number;
+	/** Height of a timeline row. */
+	timelineRowHeight: number;
+	/** Width of the timeline's column of record titles. */
+	timelineLabelWidth: number;
+	/** Pixels a day takes on the timeline at each scale. */
+	timelineDayWidth: Record<TimelineScale, number>;
 }
 
 /** `chrome.metrics`: any subset; nested records merge with the defaults key by key. */
