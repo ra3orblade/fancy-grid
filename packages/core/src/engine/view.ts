@@ -17,7 +17,7 @@ import {
 import type { PropertySpec } from '../types/property';
 import type { ChartState, FilterGroup, FilterNode, GraphState, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from './chart';
-import { DEFAULT_COLUMN_WIDTHS, defaultWidth, isOffered } from './columns';
+import { DEFAULT_COLUMN_WIDTHS, defaultWidth, flexWeight, isOffered } from './columns';
 import { emptyFilter, isFilterGroup } from './filter';
 import { defaultLinkKeys, graphColorProperties, graphLinkProperties } from './graph';
 
@@ -47,7 +47,7 @@ function pruneFilter(group: FilterGroup, keys: Set<string>): FilterGroup {
 
 /** A new column's width in a view: none for a flex column, which shares the leftover width. */
 function startWidth(property: PropertySpec, widths: ColumnWidthMetrics): number | undefined {
-	return property.width?.flex ? undefined : defaultWidth(property, widths);
+	return flexWeight(property, widths) > 0 ? undefined : defaultWidth(property, widths);
 }
 
 export function normalizeProperties(

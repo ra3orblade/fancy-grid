@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LineKind, NavDirection, Pin, PropertyKind, RowHeight } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
-import { arrayMove, clampWidth, isOffered, layoutColumns } from './columns';
+import { DEFAULT_COLUMN_WIDTHS, arrayMove, clampWidth, flexWeight, isOffered, layoutColumns } from './columns';
 import { getId, properties, tasks } from './fixtures';
 import { canGroupBy, groupRecords } from './group';
 import { buildLines, recordLines } from './lines';
@@ -188,6 +188,23 @@ describe('flex and pinned columns', () => {
 		const pinnedByHand = layoutOf(list, 1000, 0, { a: 250 });
 		expect(widthsOf(pinnedByHand)).toEqual({ a: 250, b: 750 });
 		expect(pinnedByHand.columns.map((c) => c.flex)).toEqual([false, true]);
+	});
+
+	it('lets every column without a width of its own flex by the grid-wide weight', () => {
+		const list = [
+			custom('a', { width: { default: 100 } }),
+			custom('b'),
+			custom('c', { width: { flex: 2 } }),
+			custom('d', { width: { flex: 0 } }),
+		];
+		const m = propertyMap(list);
+		const widths = { ...DEFAULT_COLUMN_WIDTHS, flex: 1 };
+		const view = normalizeView({ id: 'v' }, list, { columnWidths: widths });
+		// New views leave flex columns without a stored width.
+		expect(view.properties.map((p) => p.width)).toEqual([100, undefined, undefined, 180]);
+		const layout = layoutColumns(view.properties, m, 0, { widths, space: 1000 });
+		expect(widthsOf(layout)).toEqual({ a: 100, b: 240, c: 480, d: 180 });
+		expect([flexWeight(list[1]!), flexWeight(list[1]!, widths)]).toEqual([0, 1]);
 	});
 
 	it('keeps pinned properties out of the column order, the view and the pickers', () => {

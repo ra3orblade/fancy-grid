@@ -64,6 +64,11 @@ export interface ColumnWidthMetrics {
 	primary: number;
 	/** Width per property kind. */
 	kinds: Partial<Record<PropertyKind, number>>;
+	/**
+	 * Flex weight of every column without a `width.default` or `width.flex`
+	 * of its own; such columns share the leftover width. Default 0: fixed.
+	 */
+	flex?: number;
 }
 
 /**

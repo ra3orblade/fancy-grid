@@ -562,6 +562,63 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Static tables (presets.staticTable) ────────────────────────────────
+{
+	const page = await open('static');
+	const shape = await page.evaluate(() => {
+		const grids = [...document.querySelectorAll('.fg-grid')];
+		return grids.map((g) => ({
+			rows: g.querySelectorAll('.fg-body > .fg-row[data-line]').length,
+			gutter: !!g.querySelector('.fg-gutter'),
+			toolbar: !!g.closest('.fg-root').querySelector('.fg-toolbar'),
+			fills:
+				Math.round(g.querySelector('.fg-canvas').getBoundingClientRect().width) ===
+				g.querySelector('.fg-scroller').clientWidth,
+			fits: g.querySelector('.fg-scroller').scrollHeight <= g.querySelector('.fg-scroller').clientHeight + 1,
+		}));
+	});
+	expect(
+		'static: two tables, every row shown',
+		shape.map((s) => s.rows),
+		[5, 3]
+	);
+	expect(
+		'static: no gutter or toolbar',
+		shape.every((s) => !s.gutter && !s.toolbar),
+		true
+	);
+	expect(
+		'static: columns fill the width',
+		shape.every((s) => s.fills),
+		true
+	);
+	expect(
+		'static: tables are as tall as their rows',
+		shape.every((s) => s.fits),
+		true
+	);
+
+	// Drag across a path: the text is selected, no cell becomes active.
+	const box = await (await page.$('.fg-body .fg-row[data-index="1"] [data-key="path"]')).boundingBox();
+	await page.mouse.move(box.x + 12, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 5 });
+	await page.mouse.up();
+	const selected = await page.evaluate(() => window.getSelection().toString());
+	expect('static: cell text can be selected', selected, (t) => t.includes('node_modules'));
+	expect('static: no active cell', await page.$('.fg-cell[data-active]'), null);
+
+	// The second table opted back into sorting by header click.
+	const hits = () =>
+		page.$$eval('.fg-root:nth-of-type(2) .fg-body .fg-row [data-key="hits"]', (l) => l.map((el) => el.textContent));
+	// The records start in ascending order of hits, so sort twice: ascending, then descending.
+	await page.click('.fg-root:nth-of-type(2) .fg-head-cell[data-key="hits"]');
+	await page.click('.fg-root:nth-of-type(2) .fg-head-cell[data-key="hits"]');
+	await sleep(100);
+	expect('static: an override turns header sorting back on', await hits(), ['2', '0', '0']);
+	await page.close();
+}
+
 await browser.close();
 console.log(`\n${checks - failures.length}/${checks} checks passed`);
 if (failures.length) {

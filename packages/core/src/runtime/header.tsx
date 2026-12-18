@@ -7,7 +7,7 @@ import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
-import { type ColumnLayout, defaultWidth } from '../engine/columns';
+import { type ColumnLayout, defaultWidth, flexWeight } from '../engine/columns';
 import { GridIcon, GridMenu, SortDirection } from '../types/enums';
 import { PinnedCells, type VisibleColumns } from './grid-view';
 import { useGridStore, useStoreState } from './hooks';
@@ -133,7 +133,7 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 						e.stopPropagation();
 						// A flex column goes back to sharing the leftover width.
 						store.updateColumn(column.key, {
-							width: column.property.width?.flex
+							width: flexWeight(column.property, store.metrics.columnWidth)
 								? undefined
 								: defaultWidth(column.property, store.metrics.columnWidth),
 						});

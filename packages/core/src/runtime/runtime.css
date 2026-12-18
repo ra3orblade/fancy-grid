@@ -658,6 +658,11 @@
 	box-shadow: inset 0 0 0 2px var(--fg-accent), var(--fg-frozen-shadow);
 }
 
+/* Without cell navigation a click does not pick a cell, so text can be selected and copied. */
+.fg-grid[data-text-select] .fg-body .fg-cell {
+	user-select: text;
+}
+
 .fg-cell[data-editing] {
 	padding: 0;
 	overflow: visible;

@@ -10,6 +10,8 @@ import { queryGrid } from './examples/query.config';
 import querySource from './examples/query.config.tsx?raw';
 import { remoteGrid } from './examples/remote.config';
 import remoteSource from './examples/remote.config.tsx?raw';
+import { StaticPage, staticGrid } from './examples/static.config';
+import staticSource from './examples/static.config.tsx?raw';
 import { tasksGrid } from './examples/tasks.config';
 import tasksSource from './examples/tasks.config.tsx?raw';
 
@@ -34,6 +36,14 @@ const examples: Array<{
 		source: embeddedSource,
 		config: embeddedGrid,
 		Page: EmbeddedPage,
+	},
+	{
+		id: 'static',
+		label: 'Static tables',
+		file: 'static.config.tsx',
+		source: staticSource,
+		config: staticGrid,
+		Page: StaticPage,
 	},
 ];
 

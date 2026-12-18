@@ -18,7 +18,16 @@ export const DEFAULT_COLUMN_WIDTHS: ColumnWidthMetrics = {
 		[PropertyKind.Date]: 150,
 		[PropertyKind.LongText]: 260,
 	},
+	flex: 0,
 };
+
+/**
+ * How much of the leftover width a column takes: its own `width.flex`, else
+ * `widths.flex` for a column with no `width.default` of its own. 0: fixed.
+ */
+export function flexWeight(property: PropertySpec, widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS): number {
+	return property.width?.flex ?? (property.width?.default === undefined ? (widths.flex ?? 0) : 0);
+}
 
 export function defaultWidth(property: PropertySpec, widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS): number {
 	if (property.width?.default) return property.width.default;
@@ -169,7 +178,7 @@ export function layoutColumns<TRecord>(
 		const property = properties.get(view.key);
 		return property && isOffered(property) && view.visible ? [{ view, property }] : [];
 	});
-	const isFlex = (p: PropertySpec, v: ViewProperty) => !!p.width?.flex && v.width === undefined;
+	const isFlex = (p: PropertySpec, v: ViewProperty) => flexWeight(p, widths) > 0 && v.width === undefined;
 	const sized = shown.map(({ view, property }) =>
 		isFlex(property, view) ? 0 : clampWidth(view.width ?? defaultWidth(property, widths), property, widths)
 	);
@@ -179,7 +188,7 @@ export function layoutColumns<TRecord>(
 		const items = flexIndexes.map((i) => {
 			const property = shown[i]!.property;
 			return {
-				weight: property.width!.flex!,
+				weight: flexWeight(property, widths),
 				min: property.width?.min ?? widths.min,
 				max: property.width?.max ?? widths.max,
 			};

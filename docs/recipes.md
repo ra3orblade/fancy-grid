@@ -73,7 +73,7 @@ Without `maxHeight`, the rows scroll with the nearest scrolling ancestor (or the
 { key: 'notes', kind: PropertyKind.LongText, name: 'Notes', width: { flex: 2 } },
 ```
 
-Flex columns share what the other columns leave of the viewport, by weight, within their `min` and `max`. Resizing one gives it a fixed width in the view; double-clicking the resize handle makes it flex again.
+Flex columns share what the other columns leave of the viewport, by weight, within their `min` and `max`. `chrome.metrics.columnWidth.flex` gives every column without a `width.default` or `width.flex` of its own that weight (`width: { flex: 0 }` opts one out). Resizing one gives it a fixed width in the view; double-clicking the resize handle makes it flex again.
 
 ## Pinned edge columns
 
@@ -83,6 +83,15 @@ Flex columns share what the other columns leave of the viewport, by weight, with
 ```
 
 A pinned column sits at an edge, outside the column order: `Pin.Start` after the row checkbox, `Pin.End` in the trailing column, which then stays in view while the columns scroll. Pinned columns have no header label, are not listed in views, and are left out of filter, sort, group, search, charts and copy. They are display-only and never take the active cell; buttons and links inside them keep their own clicks (`features.interactiveContent`).
+
+## Static tables
+
+```ts
+defineGrid({ ...presets.staticTable(), properties, source });
+defineGrid({ ...presets.staticTable({ features: { sorting: { headerClick: HeaderClick.Sort } } }), properties, source });
+```
+
+A small read-only table that reads as plain HTML: no toolbar, filter bar, gutter, selection, cell navigation, editing, reordering or column menus; as tall as its rows (`GridHeight.Auto`); every column without a width of its own flexes (`metrics.columnWidth.flex: 1`). The preset is a partial config of `features`, `chrome` and `menus`; overrides merge over each. With `cellNavigation: false`, cell text can be selected and copied. See `static.config.tsx`.
 
 ## Filter row
 

@@ -17,6 +17,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `PropertyBase.pin` (`Pin.Start`, `Pin.End`): display-only columns at the edges of the grid, outside the column order and the pickers.
 - `chrome.height: GridHeight.Auto` with optional `chrome.maxHeight`: the grid, list and gallery grow with their rows; without a max height they scroll with the page and stay virtualised.
 - `features.filterRow`: a row of inputs under the grid header, each writing a rule into the view's filter; shown per view (`ViewState.filterRow`) and toggled from the column list. Conditions per kind (`filterRow.conditions`) or per property (`filter.row`).
+- `presets.staticTable(overrides?)`: a partial config for small read-only tables (no toolbar, gutter, selection, navigation, editing or column menus; auto height; flexing columns).
+- `chrome.metrics.columnWidth.flex`: a flex weight for every column without a width of its own.
+- With `cellNavigation: false`, cell text can be selected.
 - Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 
 ## 0.1.0

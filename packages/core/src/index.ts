@@ -9,5 +9,6 @@
  */
 export * from './types';
 export * from './runtime';
+export { presets, type Preset } from './presets';
 export { gridMenus, defaultMenus, actionMenu, customMenu, useMenuGrid, MENU_GROUP } from './menus';
 export type { ActionItem, GridMenuData } from './menus';

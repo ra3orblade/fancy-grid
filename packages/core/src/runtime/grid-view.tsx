@@ -750,6 +750,7 @@ export function GridView<TRecord = any>() {
 					data-loading={state.loading || undefined}
 					data-fits={store.autoHeight || undefined}
 					data-page-scroll={page || undefined}
+					data-text-select={!features.cellNavigation || undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
 					onCut={(e) => handleCopy(store, e, true)}
