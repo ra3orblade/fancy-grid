@@ -4,7 +4,6 @@
  * hand so frozen columns can stay `position: sticky`.
  */
 
-import { CaretDown, CaretRight, Check, DotsSixVertical, Plus } from '@phosphor-icons/react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import clsx from 'clsx';
 import {
@@ -31,6 +30,7 @@ import {
 	AggregateKind,
 	Align,
 	EditorKind,
+	GridIcon,
 	GridMenu,
 	InsertPlacement,
 	LineKind,
@@ -46,6 +46,7 @@ import { cellDomId, editorKindOf } from './cells/util';
 import { DropZone, RecordDnd, useRecordDnd } from './dnd';
 import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
+import { Glyph } from './icons';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import type { EditingState, GridStore } from './store';
 
@@ -263,7 +264,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 							onMouseDown={(e) => e.stopPropagation()}
 							onClick={() => store.toggleSelection(line.recordId)}
 						>
-							<DotsSixVertical size={14} weight="bold" />
+							<Glyph icons={store.config.icons} name={GridIcon.DragHandle} size={14} weight="bold" />
 						</span>
 					) : null}
 					{rowSelection.enabled && rowSelection.checkboxColumn ? (
@@ -279,7 +280,9 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 								store.toggleSelection(line.recordId, e.shiftKey);
 							}}
 						>
-							{p.selected ? <Check size={12} weight="bold" /> : null}
+							{p.selected ? (
+								<Glyph icons={store.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+							) : null}
 						</span>
 					) : null}
 				</div>
@@ -695,9 +698,19 @@ export function GridView<TRecord = any>() {
 													onClick={() => store.toggleGroup(line.group.id)}
 												>
 													{line.collapsed ? (
-														<CaretRight size={12} weight="bold" />
+														<Glyph
+															icons={store.config.icons}
+															name={GridIcon.GroupCollapsed}
+															size={12}
+															weight="bold"
+														/>
 													) : (
-														<CaretDown size={12} weight="bold" />
+														<Glyph
+															icons={store.config.icons}
+															name={GridIcon.GroupExpanded}
+															size={12}
+															weight="bold"
+														/>
 													)}
 													{groupProperty
 														? groupLabel(store, groupProperty, line.group)
@@ -730,7 +743,7 @@ export function GridView<TRecord = any>() {
 														void store.createRecord({}, { groupId: line.groupId })
 													}
 												>
-													<Plus size={14} />
+													<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 													{store.t('addRecord')}
 												</button>
 											</DropZone>

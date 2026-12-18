@@ -3,9 +3,9 @@
  * hold functions; user-editable state lives in `ViewState` instead.
  */
 
-import type { MenuConfig, StorageAdapter } from '@react-fancy-menus/core/types';
+import type { IconParam, MenuConfig, StorageAdapter } from '@react-fancy-menus/core/types';
 import type { ChromeConfig } from './chrome';
-import type { GridMenu } from './enums';
+import type { GridIcon, GridMenu } from './enums';
 import type { FeaturesConfig } from './features';
 import type { KeyboardConfig, LifecycleConfig } from './lifecycle';
 import type { LocaleStrings } from './locale';
@@ -30,6 +30,11 @@ export interface GridConfig<TRecord = any> {
 	locale?: Partial<LocaleStrings>;
 	/** Storage for persisted views. Default: localStorage. */
 	storage?: StorageAdapter;
+	/**
+	 * Replace built-in icons, by role. A property's or toolbar item's own
+	 * `icon` still wins over these. Defaults are Phosphor.
+	 */
+	icons?: Partial<Record<GridIcon, IconParam>>;
 	/** Scoped `--fg-*` token overrides. */
 	theme?: Record<`--${string}`, string>;
 }

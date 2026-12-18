@@ -281,3 +281,72 @@ export enum AnalyticsEventKind {
 	Copy = 'copy',
 	Paste = 'paste',
 }
+
+/**
+ * Every built-in glyph, named by what it does. `GridConfig.icons` replaces
+ * any of them; the defaults are Phosphor.
+ */
+export enum GridIcon {
+	// One per property kind.
+	KindText = 'kind.text',
+	KindLongText = 'kind.longText',
+	KindNumber = 'kind.number',
+	KindSelect = 'kind.select',
+	KindMultiSelect = 'kind.multiSelect',
+	KindDate = 'kind.date',
+	KindCheckbox = 'kind.checkbox',
+	KindUrl = 'kind.url',
+	KindEmail = 'kind.email',
+	KindPhone = 'kind.phone',
+	KindFile = 'kind.file',
+	KindReference = 'kind.reference',
+	KindCustom = 'kind.custom',
+	// One per layout.
+	ViewGrid = 'view.grid',
+	ViewList = 'view.list',
+	ViewBoard = 'view.board',
+	ViewGallery = 'view.gallery',
+	ViewChart = 'view.chart',
+	ViewGraph = 'view.graph',
+	ViewCustom = 'view.custom',
+	// Toolbar and menus.
+	Search = 'search',
+	Filter = 'filter',
+	Sort = 'sort',
+	Group = 'group',
+	Properties = 'properties',
+	Settings = 'settings',
+	Add = 'add',
+	/** Clear a field, drop a chip or an option. */
+	Remove = 'remove',
+	Delete = 'delete',
+	Duplicate = 'duplicate',
+	Open = 'open',
+	Hide = 'hide',
+	Freeze = 'freeze',
+	Calculate = 'calculate',
+	AlignLeft = 'alignLeft',
+	AlignCenter = 'alignCenter',
+	AlignRight = 'alignRight',
+	SortAsc = 'sortAsc',
+	SortDesc = 'sortDesc',
+	// Grid.
+	/** The header's trailing button that opens the property list. */
+	HeaderTail = 'headerTail',
+	/** Opens a column's menu when a header click sorts. */
+	HeaderMenu = 'headerMenu',
+	DragHandle = 'dragHandle',
+	Check = 'check',
+	/** Some, not all, rows selected. */
+	Indeterminate = 'indeterminate',
+	GroupExpanded = 'groupExpanded',
+	GroupCollapsed = 'groupCollapsed',
+	Dropdown = 'dropdown',
+	Previous = 'previous',
+	Next = 'next',
+	File = 'file',
+	ExternalLink = 'externalLink',
+	ZoomIn = 'zoomIn',
+	ZoomOut = 'zoomOut',
+	ZoomFit = 'zoomFit',
+}

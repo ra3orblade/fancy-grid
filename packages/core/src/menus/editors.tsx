@@ -4,7 +4,6 @@
  * opened from, so it always shows current state.
  */
 
-import { Check, Copy, Plus, Trash, X } from '@phosphor-icons/react';
 import { Horizontal, type MenuCtx, Vertical } from '@react-fancy-menus/core';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from '../engine/chart';
@@ -20,6 +19,7 @@ import {
 	updateFilterNode,
 } from '../engine/view';
 import { Tag } from '../runtime/cells/display';
+import { Glyph, type IconSet } from '../runtime/icons';
 import {
 	type AggregateKind,
 	CardSize,
@@ -30,6 +30,7 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	GridIcon,
 	GridMenu,
 	PropertyKind,
 	SortDirection,
@@ -48,7 +49,9 @@ function Option({
 	onClick,
 	onHover,
 	children,
+	icons,
 }: {
+	icons: IconSet;
 	active?: boolean;
 	checked?: boolean;
 	onClick: () => void;
@@ -66,7 +69,7 @@ function Option({
 			onClick={onClick}
 		>
 			<span className="fg-menu-option-body">{children}</span>
-			{checked ? <Check size={14} weight="bold" /> : null}
+			{checked ? <Glyph icons={icons} name={GridIcon.Check} size={14} weight="bold" /> : null}
 		</div>
 	);
 }
@@ -147,6 +150,7 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 	return (
 		<div className="fg-menu" onKeyDown={keys.onKeyDown}>
 			<MenuSearch
+				icons={store.config.icons}
 				inputRef={inputRef}
 				value={query}
 				placeholder={grid.t('placeholderSearch')}
@@ -159,6 +163,7 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 			<div className="fg-menu-list" role="listbox" aria-multiselectable={multi || undefined}>
 				{shown.map((option, i) => (
 					<Option
+						icons={store.config.icons}
 						key={option.id}
 						active={keys.active === i}
 						checked={selected.includes(option.id)}
@@ -170,11 +175,12 @@ function CellSelectBody({ data, menu }: { data: CellData; menu: MenuCtx }) {
 				))}
 				{canCreate ? (
 					<Option
+						icons={store.config.icons}
 						active={keys.active === shown.length}
 						onHover={() => keys.setActive(shown.length)}
 						onClick={() => void add()}
 					>
-						<Plus size={14} />
+						<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 						{grid.t('addOption', { name: query.trim() })}
 					</Option>
 				) : null}
@@ -226,6 +232,7 @@ function CellReferenceBody({ data }: { data: CellData }) {
 	return (
 		<div className="fg-menu" onKeyDown={keys.onKeyDown}>
 			<MenuSearch
+				icons={store.config.icons}
 				inputRef={inputRef}
 				value={query}
 				placeholder={grid.t('placeholderSearch')}
@@ -235,6 +242,7 @@ function CellReferenceBody({ data }: { data: CellData }) {
 			<div className="fg-menu-list" role="listbox" aria-multiselectable="true" aria-busy={loading || undefined}>
 				{items.map((item, i) => (
 					<Option
+						icons={store.config.icons}
 						key={item.id}
 						active={keys.active === i}
 						checked={selected.includes(item.id)}
@@ -310,7 +318,7 @@ function CellFileBody({ data }: { data: CellData }) {
 								)
 							}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				))}
@@ -333,7 +341,7 @@ function CellFileBody({ data }: { data: CellData }) {
 							disabled={busy}
 							onClick={() => inputRef.current?.click()}
 						>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t(busy ? 'loading' : 'uploadFile')}
 						</button>
 					</div>
@@ -372,6 +380,7 @@ function RuleValue({
 		case PropertyKind.Checkbox:
 			return (
 				<Select
+					icons={grid.config.icons}
 					value={rule.value === true ? '1' : '0'}
 					aria-label={grid.t('value')}
 					onChange={(e) => onChange({ value: e.target.value === '1' })}
@@ -386,6 +395,7 @@ function RuleValue({
 			return (
 				<>
 					<Select
+						icons={grid.config.icons}
 						value={quick}
 						aria-label={grid.t('value')}
 						onChange={(e) => onChange({ quickOption: e.target.value as DateQuickOption, value: undefined })}
@@ -513,6 +523,7 @@ function RuleEditor({
 		<div className="fg-rule" data-prefixed={prefix !== undefined || undefined}>
 			{prefix !== undefined ? <div className="fg-rule-prefix">{prefix}</div> : null}
 			<Select
+				icons={grid.config.icons}
 				value={rule.key}
 				aria-label={grid.t('properties')}
 				onChange={(e) => {
@@ -527,6 +538,7 @@ function RuleEditor({
 				))}
 			</Select>
 			<Select
+				icons={grid.config.icons}
 				value={rule.condition}
 				aria-label={grid.t('filter')}
 				onChange={(e) => onChange({ ...rule, condition: e.target.value as FilterCondition })}
@@ -539,7 +551,7 @@ function RuleEditor({
 			</Select>
 			{onRemove ? (
 				<button type="button" className="fg-menu-remove" aria-label={grid.t('delete')} onClick={onRemove}>
-					<X size={12} />
+					<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 				</button>
 			) : null}
 			<div className="fg-rule-value">
@@ -586,6 +598,7 @@ function FilterGroupEditor({
 		if (index > 1) return operatorLabel;
 		return (
 			<Select
+				icons={grid.config.icons}
 				value={group.operator}
 				aria-label={grid.t('where')}
 				onChange={(e) => setOperator(e.target.value as FilterOperator)}
@@ -619,7 +632,7 @@ function FilterGroupEditor({
 									className="fg-menu-action"
 									onClick={() => add(node.id, newRule(grid))}
 								>
-									<Plus size={14} />
+									<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 									{grid.t('addFilter')}
 								</button>
 								{canNest && depth + 1 < MAX_NESTING ? (
@@ -628,7 +641,7 @@ function FilterGroupEditor({
 										className="fg-menu-action"
 										onClick={() => add(node.id, newGroup(grid))}
 									>
-										<Plus size={14} />
+										<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 										{grid.t('addFilterGroup')}
 									</button>
 								) : null}
@@ -640,7 +653,7 @@ function FilterGroupEditor({
 							aria-label={grid.t('delete')}
 							onClick={() => patch(node.id, () => null)}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				) : (
@@ -682,12 +695,12 @@ function FilterBody({ data }: { data: GridMenuData }) {
 			<div className="fg-menu-section" data-footer="">
 				<span className="fg-menu-actions">
 					<button type="button" className="fg-menu-action" onClick={() => add(newRule(grid))}>
-						<Plus size={14} />
+						<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 						{grid.t('addFilter')}
 					</button>
 					{canNest ? (
 						<button type="button" className="fg-menu-action" onClick={() => add(newGroup(grid))}>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t('addFilterGroup')}
 						</button>
 					) : null}
@@ -751,6 +764,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 				{sorts.map((rule) => (
 					<div key={rule.id} className="fg-rule" data-sort="">
 						<Select
+							icons={store.config.icons}
 							value={rule.key}
 							aria-label={grid.t('sort')}
 							onChange={(e) => setRule({ ...rule, key: e.target.value })}
@@ -778,7 +792,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 							aria-label={grid.t('delete')}
 							onClick={() => grid.setSorts(sorts.filter((s) => s.id !== rule.id))}
 						>
-							<X size={12} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Remove} size={12} />
 						</button>
 					</div>
 				))}
@@ -802,7 +816,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 								])
 							}
 						>
-							<Plus size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Add} size={14} />
 							{grid.t('addSort')}
 						</button>
 					) : (
@@ -836,7 +850,9 @@ function SelectRow({
 	value,
 	options,
 	onChange,
+	icons,
 }: {
+	icons: IconSet;
 	label: string;
 	value: string;
 	options: Array<{ value: string; label: ReactNode }>;
@@ -845,7 +861,7 @@ function SelectRow({
 	return (
 		<div className="fg-menu-row">
 			<span>{label}</span>
-			<Select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+			<Select icons={icons} value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>
 						{option.label}
@@ -882,6 +898,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 		<>
 			<div className="fg-menu-section">
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartType')}
 					value={chart.kind}
 					options={kinds.map((kind) => ({
@@ -891,6 +908,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					onChange={(kind) => set({ kind: kind as ChartKind })}
 				/>
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartCategory')}
 					value={chart.xKey ?? ''}
 					options={named(categories)}
@@ -900,6 +918,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				/>
 				{x?.kind === PropertyKind.Date ? (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartBucket')}
 						value={chart.dateBucket}
 						options={Object.values(DateBucket).map((b) => ({ value: b, label: grid.t(`dateBucket.${b}`) }))}
@@ -907,6 +926,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					/>
 				) : null}
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartValue')}
 					value={chart.yKey ?? ''}
 					options={[{ value: '', label: grid.t('chartCount') }, ...named(values)]}
@@ -914,6 +934,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				/>
 				{chart.yKey ? (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartAggregate')}
 						value={chart.aggregate}
 						options={CHART_AGGREGATES.map((a) => ({ value: a, label: grid.t(`aggregate.${a}`) }))}
@@ -922,6 +943,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 				) : null}
 				{pie ? null : (
 					<SelectRow
+						icons={grid.config.icons}
 						label={grid.t('chartSeries')}
 						value={chart.seriesKey ?? ''}
 						options={[
@@ -932,6 +954,7 @@ function ChartSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 					/>
 				)}
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('chartSort')}
 					value={chart.sort}
 					options={Object.values(ChartSort).map((sort) => ({
@@ -996,6 +1019,7 @@ function GraphSettings({ grid, view }: { grid: GridMenuData['grid']; view: ViewS
 			))}
 			{colors.length ? (
 				<SelectRow
+					icons={grid.config.icons}
 					label={grid.t('graphColor')}
 					value={graph.colorKey ?? ''}
 					options={[
@@ -1091,6 +1115,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 						<div className="fg-menu-row">
 							<span>{grid.t('cover')}</span>
 							<Select
+								icons={store.config.icons}
 								value={card.coverKey ?? ''}
 								aria-label={grid.t('cover')}
 								onChange={(e) =>
@@ -1150,7 +1175,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 								menu.close();
 							}}
 						>
-							<Copy size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Duplicate} size={14} />
 							{grid.t('duplicate')}
 						</button>
 					) : null}
@@ -1164,7 +1189,7 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 								grid.removeView(view.id);
 							}}
 						>
-							<Trash size={14} />
+							<Glyph icons={grid.config.icons} name={GridIcon.Delete} size={14} />
 							{grid.t('delete')}
 						</button>
 					) : null}

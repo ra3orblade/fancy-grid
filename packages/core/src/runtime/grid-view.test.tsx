@@ -1,6 +1,7 @@
+import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, makeStore, render, withStore } from '../test/dom';
-import { PropertyKind, RowHeight } from '../types/enums';
+import { GridIcon, PropertyKind, RowHeight, SortDirection } from '../types/enums';
 import { GridView } from './grid-view';
 import { DEFAULT_METRICS, metricsTokens, resolveMetrics } from './metrics';
 
@@ -51,5 +52,26 @@ describe('metrics', () => {
 		const width = (key: string) => store.layout.columns.find((c) => c.key === key)!.width;
 		expect(width('points')).toBe(77);
 		expect(width('tags')).toBe(111);
+	});
+});
+
+describe('icons', () => {
+	const Mark = (name: string) => (props: { size?: number | string }) => <svg data-icon={name} width={props.size} />;
+
+	it('replace built-in glyphs by role, and a property icon by its kind', () => {
+		const { el, store } = mount({
+			icons: {
+				[GridIcon.SortAsc]: { icon: Mark('up') },
+				[GridIcon.KindNumber]: { icon: Mark('hash'), size: 20 },
+				[GridIcon.HeaderTail]: { icon: Mark('tail') },
+			},
+		});
+		act(() => store.setSorts([{ id: 's', key: 'points', direction: SortDirection.Asc }]));
+		const head = (key: string) => el.querySelector<HTMLElement>(`.fg-head-cell[data-key="${key}"]`)!;
+		expect(head('points').querySelector('.fg-head-sort [data-icon="up"]')).not.toBeNull();
+		expect(head('points').querySelector('.fg-icon [data-icon="hash"]')?.getAttribute('width')).toBe('20');
+		expect(el.querySelector('.fg-head-add [data-icon="tail"]')).not.toBeNull();
+		// Roles the host leaves out keep the default set.
+		expect(head('name').querySelector('.fg-icon svg:not([data-icon])')).not.toBeNull();
 	});
 });

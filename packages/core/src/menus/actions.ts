@@ -4,20 +4,6 @@
  */
 
 import {
-	ArrowDown,
-	ArrowLineLeft,
-	ArrowSquareOut,
-	ArrowUp,
-	Calculator,
-	EyeSlash,
-	Funnel,
-	Rows,
-	TextAlignCenter,
-	TextAlignLeft,
-	TextAlignRight,
-	Trash,
-} from '@phosphor-icons/react';
-import {
 	BodyKind,
 	Horizontal,
 	type IconParam,
@@ -33,12 +19,10 @@ import { arrayMove } from '../engine/columns';
 import { conditionsFor } from '../engine/filter';
 import { canGroupBy } from '../engine/group';
 import { uid } from '../engine/view';
-import { propertyIcon } from '../runtime/icons';
+import { iconParam, propertyIcon } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
-import { AggregateKind, Align, EmptyPlacement, GridMenu, PropertyKind, SortDirection } from '../types/enums';
+import { AggregateKind, Align, EmptyPlacement, GridIcon, GridMenu, PropertyKind, SortDirection } from '../types/enums';
 import { type ActionItem, type GridMenuData, MENU_GROUP, actionMenu, divider, focusGridOf, section } from './shared';
-
-const icon = (component: unknown, size = 14): IconParam => ({ icon: component as IconParam['icon'], size });
 
 // ── Column header menu ──────────────────────────────────────────────────
 
@@ -69,14 +53,14 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 				{
 					id: 'asc',
 					name: t('sortAsc'),
-					icon: icon(ArrowUp),
+					icon: iconParam(grid.config.icons, GridIcon.SortAsc),
 					checked: sort?.direction === SortDirection.Asc,
 					run: () => setSort(SortDirection.Asc),
 				},
 				{
 					id: 'desc',
 					name: t('sortDesc'),
-					icon: icon(ArrowDown),
+					icon: iconParam(grid.config.icons, GridIcon.SortDesc),
 					checked: sort?.direction === SortDirection.Desc,
 					run: () => setSort(SortDirection.Desc),
 				}
@@ -87,7 +71,7 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 			items.push({
 				id: 'filter',
 				name: t('filterBy'),
-				icon: icon(Funnel),
+				icon: iconParam(grid.config.icons, GridIcon.Filter),
 				run: (g) => {
 					const rule = { id: uid('rule'), key, condition: conditions[0]! };
 					g.setFilter({ ...g.view.filter, rules: [...g.view.filter.rules, rule] });
@@ -100,7 +84,7 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 			items.push({
 				id: 'group',
 				name: t('groupBy'),
-				icon: icon(Rows),
+				icon: iconParam(grid.config.icons, GridIcon.Group),
 				checked: grouped,
 				run: (g) => g.setGroupBy(grouped ? undefined : key),
 			});
@@ -109,7 +93,7 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 			items.push({
 				id: 'calculate',
 				name: t('calculate'),
-				icon: icon(Calculator),
+				icon: iconParam(grid.config.icons, GridIcon.Calculate),
 				caption: column.view.aggregate ? t(`aggregate.${column.view.aggregate}`) : undefined,
 				run: (g) => g.openMenu(GridMenu.Aggregate, store.headElement(key), { key }),
 			});
@@ -119,15 +103,15 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 		const current =
 			column.view.align ?? property.align ?? (property.kind === PropertyKind.Number ? Align.Right : Align.Left);
 		const alignIcons = {
-			[Align.Left]: TextAlignLeft,
-			[Align.Center]: TextAlignCenter,
-			[Align.Right]: TextAlignRight,
+			[Align.Left]: GridIcon.AlignLeft,
+			[Align.Center]: GridIcon.AlignCenter,
+			[Align.Right]: GridIcon.AlignRight,
 		};
 		for (const align of [Align.Left, Align.Center, Align.Right]) {
 			layout.push({
 				id: `align-${align}`,
 				name: `${t('align')}: ${t(`align.${align}`).toLowerCase()}`,
-				icon: icon(alignIcons[align]),
+				icon: iconParam(grid.config.icons, alignIcons[align]),
 				checked: current === align,
 				run: (g) => g.updateColumn(key, { align }),
 			});
@@ -138,14 +122,14 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 				layout.push({
 					id: 'unfreeze',
 					name: t('unfreeze'),
-					icon: icon(ArrowLineLeft),
+					icon: iconParam(grid.config.icons, GridIcon.Freeze),
 					run: (g) => g.setFrozenCount(0),
 				});
 			} else if (upTo <= features.frozen.max) {
 				layout.push({
 					id: 'freeze',
 					name: t('freezeUpTo'),
-					icon: icon(ArrowLineLeft),
+					icon: iconParam(grid.config.icons, GridIcon.Freeze),
 					run: (g) => g.setFrozenCount(upTo),
 				});
 			}
@@ -154,7 +138,7 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 			layout.push({
 				id: 'hide',
 				name: t('hide'),
-				icon: icon(EyeSlash),
+				icon: iconParam(grid.config.icons, GridIcon.Hide),
 				run: (g) => g.updateColumn(key, { visible: false }),
 			});
 		}
@@ -198,7 +182,7 @@ export const groupMenu = actionMenu<GridMenuData>(GridMenu.Group, ({ grid }) => 
 			(p): ActionItem => ({
 				id: p.key,
 				name: p.name,
-				icon: propertyIcon(p),
+				icon: propertyIcon(p, 14, grid.config.icons),
 				checked: current === p.key,
 				run: (g) => g.setGroupBy(p.key),
 			})
@@ -221,7 +205,7 @@ export const rowContextMenu = actionMenu<RowData>(
 			items.push({
 				id: 'open',
 				name: grid.t('open'),
-				icon: icon(ArrowSquareOut),
+				icon: iconParam(grid.config.icons, GridIcon.Open),
 				run: (g) => g.openRecord(recordId),
 			});
 		}
@@ -230,7 +214,7 @@ export const rowContextMenu = actionMenu<RowData>(
 			items.push({
 				id: 'delete',
 				name: ids.length > 1 ? `${grid.t('delete')} (${ids.length})` : grid.t('delete'),
-				icon: icon(Trash),
+				icon: iconParam(grid.config.icons, GridIcon.Delete),
 				danger: true,
 				run: (g) => g.removeRecords(ids),
 			});
@@ -273,7 +257,7 @@ export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = def
 							name: property.name,
 							visible: vp.visible,
 							primary: !!property.primary,
-							icon: propertyIcon(property),
+							icon: propertyIcon(property, 14, grid.config.icons),
 						},
 					];
 				}),

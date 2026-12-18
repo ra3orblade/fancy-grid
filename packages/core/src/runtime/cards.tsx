@@ -6,7 +6,6 @@
  * so the keyboard, clipboard and cell menus of the table work unchanged.
  */
 
-import { CaretDown, CaretRight, Check, Plus } from '@phosphor-icons/react';
 import clsx from 'clsx';
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, type RefObject, memo, useEffect, useRef } from 'react';
 import { coverUrl } from '../engine/cards';
@@ -14,7 +13,15 @@ import type { ColumnLayout } from '../engine/columns';
 import type { Line, RecordLine } from '../engine/lines';
 import { getValue } from '../engine/values';
 import type { CellAddress } from '../types/context';
-import { EditorKind, GridMenu, type InsertPlacement, LineKind, PropertyKind, RowOpenTrigger } from '../types/enums';
+import {
+	EditorKind,
+	GridIcon,
+	GridMenu,
+	type InsertPlacement,
+	LineKind,
+	PropertyKind,
+	RowOpenTrigger,
+} from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
 import { renderCellDisplay } from './cells/display';
@@ -22,6 +29,7 @@ import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf, isInteractive } from './cells/util';
 import { useRecordDnd } from './dnd';
 import { groupLabel } from './grid-view';
+import { Glyph } from './icons';
 import type { EditingState, GridStore } from './store';
 
 // ── Field ───────────────────────────────────────────────────────────────
@@ -146,7 +154,9 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 						store.toggleSelection(line.recordId, e.shiftKey);
 					}}
 				>
-					{p.selected ? <Check size={12} weight="bold" /> : null}
+					{p.selected ? (
+						<Glyph icons={store.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+					) : null}
 				</span>
 			) : null}
 			<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
@@ -186,7 +196,11 @@ export function GroupToggle<TRecord>({
 			aria-expanded={!collapsed}
 			onClick={() => store.toggleGroup(group.id)}
 		>
-			{collapsed ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}
+			{collapsed ? (
+				<Glyph icons={store.config.icons} name={GridIcon.GroupCollapsed} size={12} weight="bold" />
+			) : (
+				<Glyph icons={store.config.icons} name={GridIcon.GroupExpanded} size={12} weight="bold" />
+			)}
 			{property ? groupLabel(store, property, group) : group.id}
 			<span className="fg-group-count">{group.count}</span>
 		</button>
@@ -196,7 +210,7 @@ export function GroupToggle<TRecord>({
 export function AddButton<TRecord>({ store, groupId }: { store: GridStore<TRecord>; groupId?: string }) {
 	return (
 		<button type="button" className="fg-add-button" onClick={() => void store.createRecord({}, { groupId })}>
-			<Plus size={14} />
+			<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 			{store.t('addRecord')}
 		</button>
 	);

@@ -6,13 +6,12 @@ import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor,
 import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
 import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDown, ArrowUp, Check, Minus, Plus } from '@phosphor-icons/react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { type ColumnLayout, defaultWidth } from '../engine/columns';
-import { GridMenu, SortDirection } from '../types/enums';
+import { GridIcon, GridMenu, SortDirection } from '../types/enums';
 import type { VisibleColumns } from './grid-view';
 import { useGridStore, useStoreState } from './hooks';
-import { PropertyIcon } from './icons';
+import { Glyph, PropertyIcon } from './icons';
 import type { GridStore } from './store';
 
 interface HeadCellProps<TRecord> {
@@ -87,11 +86,15 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 				store.openMenu(GridMenu.PropertyEdit, e.currentTarget, { key: column.key });
 			}}
 		>
-			<PropertyIcon property={column.property} />
+			<PropertyIcon property={column.property} icons={store.config.icons} />
 			<span className="fg-head-name">{column.property.name}</span>
 			{sort ? (
 				<span className="fg-head-sort" aria-hidden="true">
-					{sort.direction === SortDirection.Asc ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
+					{sort.direction === SortDirection.Asc ? (
+						<Glyph icons={store.config.icons} name={GridIcon.SortAsc} size={12} />
+					) : (
+						<Glyph icons={store.config.icons} name={GridIcon.SortDesc} size={12} />
+					)}
 				</span>
 			) : null}
 			{store.features.columnResize ? (
@@ -164,7 +167,16 @@ export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowP
 							data-checked={all || count > 0 || undefined}
 							onClick={() => store.setSelection(all || count ? [] : [...loaded])}
 						>
-							{all ? <Check size={12} weight="bold" /> : count ? <Minus size={12} weight="bold" /> : null}
+							{all ? (
+								<Glyph icons={store.config.icons} name={GridIcon.Check} size={12} weight="bold" />
+							) : count ? (
+								<Glyph
+									icons={store.config.icons}
+									name={GridIcon.Indeterminate}
+									size={12}
+									weight="bold"
+								/>
+							) : null}
 						</span>
 					) : null}
 				</div>
@@ -189,7 +201,7 @@ export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowP
 					aria-label={store.t('properties')}
 					onClick={(e) => store.openMenu(GridMenu.PropertyList, e.currentTarget)}
 				>
-					<Plus size={14} />
+					<Glyph icons={store.config.icons} name={GridIcon.HeaderTail} size={14} />
 				</button>
 			) : null}
 		</div>

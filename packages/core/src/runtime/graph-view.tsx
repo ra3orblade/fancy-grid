@@ -7,7 +7,6 @@
  * surface, the legend and the controls.
  */
 
-import { ArrowsOut, Minus, Plus } from '@phosphor-icons/react';
 import { drag as d3drag } from 'd3-drag';
 import { select } from 'd3-selection';
 import { type ZoomBehavior, zoom as d3zoom, zoomIdentity } from 'd3-zoom';
@@ -15,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildGraph, recordNodeId } from '../engine/graph';
 import { formatValue, getValue } from '../engine/values';
 import { normalizeGraph } from '../engine/view';
+import { GridIcon } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GraphData } from '../types/viz';
 import { slotColor } from './chart-view';
@@ -28,6 +28,7 @@ import {
 	type GraphTheme,
 } from './graph-protocol';
 import { useGridStore, useStoreState } from './hooks';
+import { Glyph } from './icons';
 
 const ZOOM_MIN = 0.08;
 const ZOOM_MAX = 6;
@@ -362,7 +363,7 @@ export function GraphView<TRecord = any>() {
 							aria-label={store.t('zoomOut')}
 							onClick={() => zoomBy(1 / 1.4)}
 						>
-							<Minus size={14} />
+							<Glyph icons={store.config.icons} name={GridIcon.ZoomOut} size={14} />
 						</button>
 						<button
 							type="button"
@@ -370,7 +371,7 @@ export function GraphView<TRecord = any>() {
 							aria-label={store.t('zoomIn')}
 							onClick={() => zoomBy(1.4)}
 						>
-							<Plus size={14} />
+							<Glyph icons={store.config.icons} name={GridIcon.ZoomIn} size={14} />
 						</button>
 						<button
 							type="button"
@@ -378,7 +379,7 @@ export function GraphView<TRecord = any>() {
 							aria-label={store.t('zoomFit')}
 							onClick={() => fit()}
 						>
-							<ArrowsOut size={14} />
+							<Glyph icons={store.config.icons} name={GridIcon.ZoomFit} size={14} />
 						</button>
 					</div>
 				</div>
