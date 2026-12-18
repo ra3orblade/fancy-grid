@@ -14,7 +14,7 @@ import {
 	ViewKind,
 	defineGrid,
 } from '@react-fancy-grid/core';
-import { type Task, makeTasks, people, statusOptions, tagOptions } from './data';
+import { type Task, coverImage, makeTasks, people, statusOptions, tagOptions } from './data';
 
 const tags = [...tagOptions];
 const records = makeTasks(400);
@@ -157,6 +157,8 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		],
 		storage: { key: 'playground.tasks.views.v4' },
+		// A computed cover, offered in the gallery settings beside the file property.
+		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
 		expansion: {
 			estimateHeight: () => 96,
@@ -205,6 +207,8 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		},
 	},
+	// An icon before the title of finished tasks.
+	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null) },
 	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
 	lifecycle: {
 		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),

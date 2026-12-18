@@ -6,6 +6,8 @@ import { byText, change, cleanup, click, makeStore, press, render, texts } from 
 import {
 	AggregateKind,
 	Align,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	DateBucket,
@@ -501,9 +503,36 @@ describe('view settings menu', () => {
 		const select = el.querySelector<HTMLSelectElement>('.fg-menu-row select')!;
 		expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'Shots', 'Site']);
 		change(select, 'shots');
-		expect(made.store.view.card).toEqual({ size: CardSize.Medium, coverKey: 'shots' });
-		change(select, '');
-		expect(made.store.view.card?.coverKey).toBeUndefined();
+		expect(made.store.view.card).toMatchObject({
+			size: CardSize.Medium,
+			cover: CardCover.Property,
+			coverKey: 'shots',
+		});
+		change(select, CardCover.None);
+		expect(made.store.view.card?.cover).toBe(CardCover.None);
+	});
+
+	it('offers a computed cover, its shape, and the property names on cards', () => {
+		const made = makeStore({
+			views: { cards: { getCover: () => 'data:image/png;base64,', coverLabel: 'First image' } },
+		});
+		const { el } = open(made);
+		click(byText(el, '.fg-segmented button', 'Gallery'));
+		const select = el.querySelector<HTMLSelectElement>('.fg-menu-row select')!;
+		// Unset with getCover: the computed cover is the default.
+		expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'First image']);
+		expect(select.value).toBe(CardCover.Computed);
+		click(byText(el, '.fg-segmented button', 'Square'));
+		expect(made.store.view.card?.aspect).toBe(CardAspect.Square);
+		click(byText(el, '.fg-segmented button', 'Fixed'));
+		expect(made.store.view.card?.aspect).toBeUndefined();
+		const labels = [...el.querySelectorAll('.fg-menu-row')].find((r) =>
+			r.textContent?.startsWith('Property names')
+		)!;
+		click(labels.querySelector('[role="switch"]'));
+		expect(made.store.view.card?.hideLabels).toBe(true);
+		change(select, CardCover.None);
+		expect(texts(el, '.fg-menu-row > span').includes('Cover shape')).toBe(false);
 	});
 
 	it('limits layouts to `views.kinds`, hides the picker for one, and drops Board without grouping', () => {

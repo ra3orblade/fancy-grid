@@ -6,6 +6,8 @@
 import type { ColumnWidthMetrics } from '../types/chrome';
 import {
 	AggregateKind,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	ChartSort,
@@ -168,6 +170,9 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 			coverKey: coverProperties(properties).some((p) => p.key === init.card?.coverKey)
 				? init.card!.coverKey
 				: undefined,
+			cover: pick<CardCover | undefined>(Object.values(CardCover), init.card?.cover, undefined),
+			aspect: pick<CardAspect | undefined>(Object.values(CardAspect), init.card?.aspect, undefined),
+			hideLabels: init.card?.hideLabels,
 		},
 		chart: normalizeChart(init.chart, properties),
 		graph: normalizeGraph(init.graph, properties),

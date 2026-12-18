@@ -69,6 +69,18 @@ const [current, setCurrent] = useState<string | null>(null);
 
 The current record is the one open beside the grid. Opening a record makes it current, and with `RowOpenTrigger.RowClick` the arrow keys move it from row to row. Its row or card gets `aria-current="true"` and `data-current`, coloured by `--fg-row-current-bg`. Set `currentRecordId` to control it (`null` for none); a new id from outside is scrolled into view. Leave it out and the grid keeps it, still reporting through `onCurrentRecordChange`. `ctx.currentRecordId` and `ctx.setCurrentRecord` read and set it. (It is not the *active* cell, which is the keyboard cursor.)
 
+## Record icons and covers
+
+```tsx
+chrome: { getRecordIcon: (note) => note.emoji ?? <img src={note.iconUrl} alt="" /> },
+views: {
+	cards: { getCover: (note) => firstImageIn(note.body), coverLabel: 'First image' },
+	initial: [{ id: 'g', name: 'Gallery', kind: ViewKind.Gallery, card: { size: CardSize.Medium, aspect: CardAspect.Square } }],
+}
+```
+
+`chrome.getRecordIcon` draws before the title in the grid's primary cell, list rows and cards; return `null` for none. `views.cards.getCover` gives the gallery a cover computed from the record. It is the default when no `coverKey` is chosen, and the settings offer it under `coverLabel`. `CardState.cover` (`CardCover.None`, `Property`, `Computed`) records the choice, `CardState.aspect` shapes the cover (`Square`, `Landscape`, `Portrait`; unset: `--fg-cover-height`), and `CardState.hideLabels` drops the property names cards print beside numbers and checkboxes.
+
 ## Custom editor
 
 ```tsx

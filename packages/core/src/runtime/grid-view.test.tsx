@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Task, properties, tasks } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
+	CardAspect,
+	CardCover,
+	CardSize,
 	DateBucket,
 	FilterCondition,
 	GridHeight,
@@ -23,6 +26,7 @@ import type { GridConfig } from '../types/grid-config';
 import type { PropertySpec } from '../types/property';
 import { BoardView } from './board-view';
 import { FancyGrid } from './full';
+import { GalleryView } from './gallery-view';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
 import { DEFAULT_METRICS, metricsTokens, resolveMetrics } from './metrics';
@@ -841,5 +845,51 @@ describe('onRecordContextMenu', () => {
 		const el = render(withStore(store, <ListView />));
 		rightClick(el.querySelectorAll('.fg-list-row')[3]!);
 		expect(calls).toEqual([['d']]);
+	});
+});
+
+describe('record icons and card covers', () => {
+	const icon = (t: { id: string }) => (t.id === 'c' ? null : <b className="ico">{t.id}</b>);
+
+	it('put the record icon before the title in grid, list and cards', () => {
+		const { el } = mount({ chrome: { getRecordIcon: icon } });
+		const primaries = [...el.querySelectorAll('.fg-body > .fg-row[data-line] [data-primary]')];
+		expect(primaries[0]!.querySelector('.fg-record-icon .ico')!.textContent).toBe('a');
+		expect(primaries[2]!.querySelector('.fg-record-icon')).toBeNull();
+		expect(el.querySelectorAll('[data-key="points"] .fg-record-icon')).toHaveLength(0);
+		cleanup();
+		const { store } = makeStore({
+			chrome: { getRecordIcon: icon },
+			views: { initial: [{ id: 'v', name: 'V', kind: ViewKind.List }] },
+		});
+		const list = render(withStore(store, <ListView />));
+		expect(list.querySelector('.fg-list-row [data-title] .fg-record-icon .ico')!.textContent).toBe('a');
+	});
+
+	it('draw a computed cover in its shape, and hide the property names when asked', () => {
+		const { store } = makeStore({
+			views: {
+				cards: { getCover: (t: { id: string }) => (t.id === 'a' ? 'https://example.test/a.png' : null) },
+				initial: [
+					{
+						id: 'v',
+						name: 'V',
+						kind: ViewKind.Gallery,
+						card: { size: CardSize.Medium, aspect: CardAspect.Square },
+					},
+				],
+			},
+		});
+		const el = render(withStore(store, <GalleryView />));
+		expect(el.querySelector('.fg-gallery')!.getAttribute('data-aspect')).toBe(CardAspect.Square);
+		const covers = el.querySelectorAll('.fg-card-cover');
+		expect(covers.length).toBe(tasks.length);
+		expect(covers[0]!.querySelector('img')!.getAttribute('src')).toBe('https://example.test/a.png');
+		expect(covers[1]!.querySelector('img')).toBeNull();
+		expect(el.querySelectorAll('.fg-field-label').length).toBeGreaterThan(0);
+		act(() => store.updateView({ card: { size: CardSize.Medium, hideLabels: true, cover: CardCover.None } }));
+		expect(el.querySelectorAll('.fg-field-label')).toHaveLength(0);
+		expect(el.querySelector('.fg-card-cover')).toBeNull();
+		expect(el.querySelector('.fg-gallery')!.hasAttribute('data-aspect')).toBe(false);
 	});
 });

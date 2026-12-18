@@ -53,6 +53,7 @@ import { useGridStore, useStoreState } from './hooks';
 import { Glyph } from './icons';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import { useNativeDrag } from './native-drag';
+import { RecordIcon } from './record-icon';
 import { useRowScroll } from './scroll-target';
 import type { EditingState, GridStore } from './store';
 
@@ -233,6 +234,7 @@ function Cell<TRecord>({
 			data-primary={property.primary || undefined}
 		>
 			{property.primary ? <RowTree store={store} line={line} /> : null}
+			{property.primary ? <RecordIcon store={store} record={line.record} /> : null}
 			{content ??
 				(active && editable && property.placeholder ? (
 					<span className="fg-placeholder">{property.placeholder}</span>

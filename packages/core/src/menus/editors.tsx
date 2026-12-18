@@ -6,6 +6,7 @@
 
 import { Horizontal, type MenuCtx, Vertical } from '@react-fancy-menus/core';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { cardCover } from '../engine/cards';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from '../engine/chart';
 import { isOffered } from '../engine/columns';
 import { conditionNeedsValue, conditionsFor, flattenRules, isFilterGroup } from '../engine/filter';
@@ -23,6 +24,8 @@ import { Tag } from '../runtime/cells/display';
 import { Glyph, type IconSet } from '../runtime/icons';
 import {
 	type AggregateKind,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	ChartSort,
@@ -1055,8 +1058,14 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 	const kinds = grid.viewKinds;
 	const isGrid = view.kind === ViewKind.Grid;
 	const hasCards = view.kind === ViewKind.Board || view.kind === ViewKind.Gallery;
-	const covers = view.kind === ViewKind.Gallery ? coverProperties(grid.properties) : [];
+	const gallery = view.kind === ViewKind.Gallery;
+	const covers = gallery ? coverProperties(grid.properties) : [];
 	const card = view.card ?? { size: CardSize.Medium };
+	const cardsConfig = store.config.views?.cards;
+	const computedCover = gallery && !!cardsConfig?.getCover;
+	const cover = cardCover(card, computedCover);
+	/** The picker's value: a property key, or the cover kind for the others. */
+	const coverChoice = cover.kind === CardCover.Property ? cover.key! : cover.kind;
 	// One choice per layout, and one per host layout of `views.custom`: "custom:<id>".
 	const choices = kinds.flatMap((kind) =>
 		kind === ViewKind.Custom
@@ -1123,21 +1132,29 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 							onChange={(size) => grid.updateView({ card: { ...card, size } }, view.id)}
 						/>
 					</div>
-					{covers.length ? (
+					{covers.length || computedCover ? (
 						<div className="fg-menu-row">
 							<span>{grid.t('cover')}</span>
 							<Select
 								icons={store.config.icons}
-								value={card.coverKey ?? ''}
+								value={coverChoice}
 								aria-label={grid.t('cover')}
-								onChange={(e) =>
-									grid.updateView(
-										{ card: { ...card, coverKey: e.target.value || undefined } },
-										view.id
-									)
-								}
+								onChange={(e) => {
+									const value = e.target.value;
+									const kind =
+										value === CardCover.None || value === CardCover.Computed
+											? value
+											: CardCover.Property;
+									const coverKey = kind === CardCover.Property ? value : card.coverKey;
+									grid.updateView({ card: { ...card, cover: kind, coverKey } }, view.id);
+								}}
 							>
-								<option value="">{grid.t('coverNone')}</option>
+								<option value={CardCover.None}>{grid.t('coverNone')}</option>
+								{computedCover ? (
+									<option value={CardCover.Computed}>
+										{cardsConfig?.coverLabel ?? grid.t('coverComputed')}
+									</option>
+								) : null}
 								{covers.map((p) => (
 									<option key={p.key} value={p.key}>
 										{p.name}
@@ -1146,6 +1163,36 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 							</Select>
 						</div>
 					) : null}
+					{cover.kind !== CardCover.None ? (
+						<div className="fg-menu-row">
+							<span>{grid.t('cardAspect')}</span>
+							<Segmented
+								value={card.aspect ?? ''}
+								label={grid.t('cardAspect')}
+								options={[
+									{ value: '', label: grid.t('cardAspectFixed') },
+									...Object.values(CardAspect).map((aspect) => ({
+										value: aspect,
+										label: grid.t(`cardAspect.${aspect}`),
+									})),
+								]}
+								onChange={(aspect) =>
+									grid.updateView(
+										{ card: { ...card, aspect: (aspect || undefined) as CardAspect | undefined } },
+										view.id
+									)
+								}
+							/>
+						</div>
+					) : null}
+					<div className="fg-menu-row">
+						<span>{grid.t('cardLabels')}</span>
+						<Switch
+							checked={!card.hideLabels}
+							label={grid.t('cardLabels')}
+							onChange={(show) => grid.updateView({ card: { ...card, hideLabels: !show } }, view.id)}
+						/>
+					</div>
 				</div>
 			) : null}
 			{showRowHeight || showWrap ? (

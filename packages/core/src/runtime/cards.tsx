@@ -32,6 +32,7 @@ import { useDrag } from './drag';
 import { RowTree } from './expansion';
 import { groupLabel } from './grid-view';
 import { Glyph } from './icons';
+import { RecordIcon } from './record-icon';
 import type { EditingState, GridStore } from './store';
 
 // ── Field ───────────────────────────────────────────────────────────────
@@ -54,7 +55,7 @@ function Field<TRecord>({ store, line, column, idPrefix, active, editing, title 
 	const editor = editing ? renderCellEditor(store, line.record, property, value, editing.initialText) : null;
 	const display = editor ?? renderCellDisplay(value, line.record, property, store.ctx);
 	// A bare number or tick says nothing by itself, so those two carry their property's name.
-	const labelled = !title && !editor && !!display && !property.cell?.render;
+	const labelled = !title && !editor && !!display && !property.cell?.render && !store.view.card?.hideLabels;
 	// A card lists what its record has; an empty property appears only while the cursor is on it.
 	if (!display && !title && !active) return null;
 	return (
@@ -72,6 +73,7 @@ function Field<TRecord>({ store, line, column, idPrefix, active, editing, title 
 			data-readonly={!editable || undefined}
 			data-title={title || undefined}
 		>
+			{title ? <RecordIcon store={store} record={line.record} /> : null}
 			{labelled && property.kind === PropertyKind.Number ? (
 				<span className="fg-field-label">{property.name}</span>
 			) : null}
@@ -96,8 +98,8 @@ export interface CardProps<TRecord> {
 	/** The record open beside the grid. */
 	current?: boolean;
 	className?: string;
-	/** Property supplying the cover image; `null` reserves no cover area. */
-	cover?: PropertySpec<TRecord> | null;
+	/** The cover image of a record; none reserves no cover area. */
+	cover?: ((record: TRecord) => string | null) | null;
 	dragging?: boolean;
 	/** Edge a dragged card would be dropped at. */
 	drop?: InsertPlacement;
@@ -115,7 +117,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 	const { rowSelection, rowOpen } = store.features;
 	const dnd = useDrag().useRecordDnd(store, line);
 	const titleColumn = columns.find((c) => c.property.primary) ?? columns[0];
-	const src = p.cover ? coverUrl(line.record, p.cover) : null;
+	const src = p.cover ? p.cover(line.record) : null;
 	const field = (column: ColumnLayout<TRecord>, title = false) => (
 		<Field
 			key={column.key}

@@ -123,6 +123,8 @@ export interface ChromeConfig<TRecord = any> {
 	loading?: ReactNode | ((ctx: GridCtx<TRecord>) => ReactNode);
 	className?: string;
 	rowClassName?: (record: TRecord, ctx: GridCtx<TRecord>) => string | undefined;
+	/** An icon or emoji before a record's title: the primary cell, list rows and cards. */
+	getRecordIcon?: (record: TRecord, ctx: GridCtx<TRecord>) => ReactNode;
 	/** Height of the grid: `GridHeight.Fill` (default), `GridHeight.Auto`, or a fixed number or CSS length. */
 	height?: number | string | GridHeight;
 	/** With `GridHeight.Auto`: grow up to this height, then scroll inside. */

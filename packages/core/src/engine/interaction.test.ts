@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	CardAspect,
+	CardCover,
 	CardSize,
 	LineKind,
 	NavDirection,
@@ -282,7 +284,13 @@ describe('view', () => {
 			filterRow: true,
 			manualOrder: ['b', 'a'],
 			expanded: ['a'],
-			card: { size: CardSize.Large, coverKey: undefined as never },
+			card: {
+				size: CardSize.Large,
+				coverKey: undefined as never,
+				cover: CardCover.Computed,
+				aspect: CardAspect.Portrait,
+				hideLabels: true,
+			},
 			customId: 'timeline',
 			chart: base.chart!,
 			graph: base.graph!,

@@ -65,7 +65,7 @@ function rng(seed: number) {
 }
 
 /** A small generated picture, so the gallery has covers without any network. */
-function coverImage(hue: number): string {
+export function coverImage(hue: number): string {
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 62%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 70% 48%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="250" cy="40" r="70" fill="hsl(${hue} 80% 80% / 0.35)"/></svg>`;
 	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }

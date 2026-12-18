@@ -5,14 +5,15 @@
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { cardRows, cardsPerRow } from '../engine/cards';
-import { CardSize, InsertPlacement, LineKind } from '../types/enums';
+import { cardCover, cardRows, cardsPerRow, coverUrl } from '../engine/cards';
+import { CardCover, CardSize, InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
 import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import { useNativeDrag } from './native-drag';
 import { useRowScroll } from './scroll-target';
+import type { GridStore } from './store';
 
 const GAP = 12;
 const PADDING = 16;
@@ -26,7 +27,7 @@ export function GalleryView<TRecord = any>() {
 	const lines = store.lines;
 	const columns = store.layout.columns;
 	const size = view.card?.size ?? CardSize.Medium;
-	const cover = view.card?.coverKey ? (store.getProperty(view.card.coverKey) ?? null) : null;
+	const cover = useCover(store);
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
 	// A card's press belongs to the reorder drag when there is one.
@@ -50,6 +51,7 @@ export function GalleryView<TRecord = any>() {
 	// Cards grow with what they show, so rows are measured rather than assumed.
 	const estimate = 72 + Math.min(columns.length, 6) * 24 + (cover ? 120 : 0);
 	const host = store.config.views?.cards;
+	const aspect = view.card?.aspect;
 
 	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
 	const scroll = useRowScroll(store, scrollerRef, bodyRef);
@@ -112,6 +114,7 @@ export function GalleryView<TRecord = any>() {
 					data-fits={store.autoHeight || undefined}
 					data-page-scroll={scroll.page || undefined}
 					data-size={size}
+					data-aspect={cover ? aspect : undefined}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
@@ -236,4 +239,17 @@ export function GalleryView<TRecord = any>() {
 			)}
 		</RecordDnd>
 	);
+}
+
+/** The cover image of each card, or null for no cover area (`CardState.cover`). */
+function useCover<TRecord>(store: GridStore<TRecord>): ((record: TRecord) => string | null) | null {
+	const card = store.view.card;
+	const getCover = store.config.views?.cards?.getCover;
+	const { kind, key } = cardCover(card, !!getCover);
+	const property = key ? store.getProperty(key) : undefined;
+	return useMemo(() => {
+		if (kind === CardCover.Computed && getCover) return (record: TRecord) => getCover(record, store.ctx) ?? null;
+		if (kind === CardCover.Property && property) return (record: TRecord) => coverUrl(record, property);
+		return null;
+	}, [kind, property, getCover, store]);
 }

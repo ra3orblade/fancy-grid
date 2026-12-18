@@ -9,6 +9,8 @@ import type { GridCtx } from './context';
 import type {
 	AggregateKind,
 	Align,
+	CardAspect,
+	CardCover,
 	CardSize,
 	ChartKind,
 	ChartSort,
@@ -74,8 +76,13 @@ export interface GroupByState {
 /** Card options of the board and gallery layouts. */
 export interface CardState {
 	size: CardSize;
+	/** Where the gallery's cover comes from. Unset: `coverKey` if set, else `views.cards.getCover` if given, else none. */
+	cover?: CardCover;
 	/** File or URL property shown as the card's cover image (gallery). */
 	coverKey?: string;
+	aspect?: CardAspect;
+	/** Hide the property names that cards print beside numbers and checkboxes. */
+	hideLabels?: boolean;
 }
 
 /** Options of the chart layout. */
@@ -176,6 +183,13 @@ export interface RecordViewConfig<TRecord = any> {
 	estimateHeight?: (record: TRecord) => number;
 }
 
+export interface CardsViewConfig<TRecord = any> extends RecordViewConfig<TRecord> {
+	/** A cover image URL computed from the record (its first image, say); offered as `CardCover.Computed`. */
+	getCover?: (record: TRecord, ctx: GridCtx<TRecord>) => string | null | undefined;
+	/** Name of that cover in the gallery settings. Default: the locale's `coverComputed`. */
+	coverLabel?: string;
+}
+
 /**
  * Rows that open in place, in the grid and list layouts
  * (`features.rowExpansion`): a detail panel under the row, child rows of the
@@ -224,8 +238,8 @@ export interface ViewsConfig<TRecord = any> {
 	list?: RecordViewConfig<TRecord>;
 	/** Rows that open in place (grid and list). */
 	expansion?: ExpansionConfig<TRecord>;
-	/** Board and gallery cards drawn by the host. */
-	cards?: RecordViewConfig<TRecord>;
+	/** Board and gallery cards drawn by the host, and computed covers. */
+	cards?: CardsViewConfig<TRecord>;
 	chart?: ChartViewConfig<TRecord>;
 	graph?: GraphViewConfig;
 	/**

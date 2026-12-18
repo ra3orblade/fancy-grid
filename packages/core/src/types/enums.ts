@@ -105,6 +105,22 @@ export enum CardSize {
 	Large = 'large',
 }
 
+/** Where a card's cover image comes from (`CardState.cover`). */
+export enum CardCover {
+	None = 'none',
+	/** A file or URL property: `CardState.coverKey`. */
+	Property = 'property',
+	/** `views.cards.getCover`. */
+	Computed = 'computed',
+}
+
+/** Shape of a card's cover. Unset: a fixed height (`--fg-cover-height`). */
+export enum CardAspect {
+	Square = 'square',
+	Landscape = 'landscape',
+	Portrait = 'portrait',
+}
+
 export enum SourceKind {
 	Memory = 'memory',
 	Remote = 'remote',

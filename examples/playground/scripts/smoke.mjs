@@ -577,6 +577,20 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Record icons (chrome.getRecordIcon) ──────────────────────────────
+{
+	const page = await open('tasks');
+	expect(
+		'icons: finished tasks carry their icon before the title',
+		await page.$$eval('.fg-body > .fg-row[data-line] [data-primary] .fg-record-icon', (l) =>
+			l.every((el) => el.textContent === '✅')
+		),
+		true
+	);
+	expect('icons: some rows have one', await page.$$eval('.fg-record-icon', (l) => l.length), (n) => n > 0);
+	await page.close();
+}
+
 // ── Rows open in place (views.expansion) ─────────────────────────────
 {
 	const page = await open('tasks');
