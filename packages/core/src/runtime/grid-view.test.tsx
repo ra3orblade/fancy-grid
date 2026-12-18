@@ -19,7 +19,7 @@ import {
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
 import type { PropertySpec } from '../types/property';
-import { FancyGrid } from './grid';
+import { FancyGrid } from './full';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
 import { DEFAULT_METRICS, metricsTokens, resolveMetrics } from './metrics';

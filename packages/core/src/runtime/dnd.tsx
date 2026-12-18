@@ -16,48 +16,38 @@ import {
 	type DragStartEvent,
 	PointerSensor,
 	type PointerSensorOptions,
+	closestCenter,
 	useDraggable,
 	useDroppable,
 	useSensor,
 	useSensors,
 } from '@dnd-kit/core';
-import { snapCenterToCursor } from '@dnd-kit/modifiers';
-import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { restrictToHorizontalAxis, snapCenterToCursor } from '@dnd-kit/modifiers';
+import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { type HTMLAttributes, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type RecordLine, recordLines } from '../engine/lines';
 import { formatValue, getValue } from '../engine/values';
 import { InsertPlacement } from '../types/enums';
 import { isEditor } from './cells/util';
+import {
+	type DndState,
+	type DragModule,
+	type DropData,
+	IDLE_DND,
+	type RecordDndProps,
+	type RecordDrag,
+	type SortableItem,
+	type SortableProps,
+} from './drag';
 import type { GridStore } from './store';
 
 type Edge = InsertPlacement.Before | InsertPlacement.After;
 
-/** What a drop target tells the drag layer about itself. */
-export interface DropData {
-	/** The line this target is: a record, a group header or an add row. */
-	lineId?: string;
-	groupId?: string;
-	/** Not a record: the start (group header) or the end (add row, board column) of a group. */
-	placement?: InsertPlacement.Start | InsertPlacement.End;
-	element: () => HTMLElement | null;
-}
-
-/** Drag state the layouts render from. */
-export interface DndState {
-	/** Record ids being dragged; empty when idle. */
-	ids: string[];
-	/** Line the drop indicator sits next to. */
-	lineId?: string;
-	edge?: Edge;
-	/** Group the drop would land in. */
-	groupId?: string;
-	/** True while a drop is possible at the pointer. */
-	valid: boolean;
-}
-
 // The ghost is a small chip, not a copy of the row: keep it under the cursor.
 const GHOST_MODIFIERS = [snapCenterToCursor];
 
-const IDLE: DndState = { ids: [], valid: false };
+const IDLE: DndState = IDLE_DND;
 
 interface Resolved {
 	lineId?: string;
@@ -167,14 +157,7 @@ function resolve<TRecord>(
 	};
 }
 
-export interface RecordDndProps<TRecord> {
-	store: GridStore<TRecord>;
-	/** Cards flow left to right (gallery): the drop edge follows the pointer's x. */
-	horizontal?: boolean;
-	children: (state: DndState) => ReactNode;
-}
-
-export function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
+function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
 	// Stable options: new ones would give dnd-kit new activators, and every draggable row would draw again.
 	const sensorOptions = useMemo<RecordSensorOptions>(
 		() => ({ activationConstraint: { distance: 6 }, isInteractive: (target) => store.isInteractive(target) }),
@@ -285,7 +268,7 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
  * Make a record line draggable and a drop target. Put `ref` on the line's
  * element and `listeners` on whatever starts the drag (the element itself, or a handle).
  */
-export function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLine<TRecord>) {
+function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLine<TRecord>): RecordDrag {
 	const element = useRef<HTMLElement | null>(null);
 	const disabled = !store.canReorder;
 	const drag = useDraggable({ id: line.id, disabled });
@@ -304,11 +287,15 @@ export function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLin
 		},
 		[setDrag, setDrop]
 	);
-	return { ref, listeners: disabled ? undefined : drag.listeners, enabled: !disabled };
+	return {
+		ref,
+		listeners: disabled ? undefined : (drag.listeners as HTMLAttributes<HTMLElement> | undefined),
+		enabled: !disabled,
+	};
 }
 
 /** Make a group header, add row or board column a drop target. */
-export function useGroupDrop<TRecord>(
+function useGroupDrop<TRecord>(
 	store: GridStore<TRecord>,
 	id: string,
 	data: Omit<DropData, 'element'>
@@ -328,24 +315,41 @@ export function useGroupDrop<TRecord>(
 	);
 }
 
-/** A `div` that is a drop target for a whole group; shows the indicator through `data-drop`. */
-export function DropZone<TRecord>({
-	store,
-	id,
-	data,
-	state,
-	children,
-	...rest
-}: {
-	store: GridStore<TRecord>;
-	id: string;
-	data: Omit<DropData, 'element'>;
-	state: DndState;
-} & HTMLAttributes<HTMLDivElement>) {
-	const ref = useGroupDrop(store, id, data);
+// ── Sortable lists (header columns, view tabs) ──────────────────────────
+
+const SORTABLE_MODIFIERS = [restrictToHorizontalAxis];
+const SORTABLE_SENSOR = { activationConstraint: { distance: 8 } };
+
+function Sortable({ items, onMove, children }: SortableProps) {
+	const sensors = useSensors(useSensor(PointerSensor, SORTABLE_SENSOR));
+	const onDragEnd = (e: DragEndEvent) => {
+		if (e.over && e.active.id !== e.over.id) onMove(String(e.active.id), String(e.over.id));
+	};
 	return (
-		<div ref={ref} data-drop={state.valid && state.lineId === id ? state.edge : undefined} {...rest}>
-			{children}
-		</div>
+		<DndContext
+			sensors={sensors}
+			collisionDetection={closestCenter}
+			modifiers={SORTABLE_MODIFIERS}
+			onDragEnd={onDragEnd}
+		>
+			<SortableContext items={items} strategy={horizontalListSortingStrategy}>
+				{children}
+			</SortableContext>
+		</DndContext>
 	);
 }
+
+function useSortableItem(id: string, disabled: boolean): SortableItem {
+	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+	const { role: _role, tabIndex: _tabIndex, ...aria } = attributes;
+	return {
+		ref: setNodeRef,
+		// Only translate: dnd-kit's scale would distort items of different widths.
+		style: { transform: CSS.Translate.toString(transform), transition },
+		props: { ...aria, ...listeners },
+		dragging: isDragging,
+	};
+}
+
+/** The drag layer built on dnd-kit. */
+export const dndKitDrag: DragModule = { RecordDnd, useRecordDnd, useGroupDrop, Sortable, useSortableItem };

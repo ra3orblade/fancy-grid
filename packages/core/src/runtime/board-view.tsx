@@ -21,7 +21,7 @@ import type { RecordLine } from '../engine/lines';
 import { CardSize, GridMenu, InsertPlacement } from '../types/enums';
 import type { GroupInfo } from '../types/source';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useViewWiring } from './cards';
-import { type DndState, RecordDnd, useGroupDrop } from './dnd';
+import { type DndState, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import type { GridState, GridStore } from './store';
@@ -82,7 +82,10 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 	}, [store, group.id, lastIndex, cards.length, p.collapsed]);
 
 	const dropHere = p.dnd.valid && p.dnd.groupId === group.id ? p.dnd : null;
-	const dropRef = useGroupDrop(store, `__column__${group.id}`, { groupId: group.id, placement: InsertPlacement.End });
+	const dropRef = useDrag().useGroupDrop(store, `__column__${group.id}`, {
+		groupId: group.id,
+		placement: InsertPlacement.End,
+	});
 	const rowClassName = store.config.chrome?.rowClassName;
 
 	return (
@@ -148,6 +151,7 @@ function Board<TRecord>({
 	state,
 	groups,
 }: { store: GridStore<TRecord>; state: GridState<TRecord>; groups: GroupInfo[] }) {
+	const { RecordDnd } = useDrag();
 	const view = store.view;
 	const lines = store.lines;
 	const columns = store.layout.columns;

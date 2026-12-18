@@ -2,13 +2,10 @@
  * Header row: column titles, resize handles, drag-reorder, select-all.
  */
 
-import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
-import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
-import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { type ColumnLayout, defaultWidth, flexWeight } from '../engine/columns';
 import { GridIcon, GridMenu, SortDirection } from '../types/enums';
+import { useDrag } from './drag';
 import { PinnedCells, type VisibleColumns } from './grid-view';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph, PropertyIcon } from './icons';
@@ -52,26 +49,17 @@ function startResize<TRecord>(e: ReactPointerEvent, store: GridStore<TRecord>, c
 }
 
 function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: HeadCellProps<TRecord>) {
-	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-		id: column.key,
-		disabled: !sortable,
-	});
+	const item = useDrag().useSortableItem(column.key, !sortable);
 	const sort = store.view.sorts.find((s) => s.key === column.key);
-	const style: CSSProperties = {
-		width: column.width,
-		// Only translate: dnd-kit's scale would distort columns of different widths.
-		transform: CSS.Translate.toString(transform),
-		transition,
-	};
+	const style: CSSProperties = { width: column.width, ...item.style };
 	if (column.frozen) style.left = gutter + column.left;
-	const { role: _role, tabIndex: _tabIndex, ...dragAttributes } = attributes;
 	const sorts = store.sortsOnHeaderClick(column.key);
 	const openMenu = (anchor: Element) => store.openMenu(GridMenu.PropertyEdit, anchor, { key: column.key });
 	const hasMenu = store.config.menus?.[GridMenu.PropertyEdit] !== false;
 
 	return (
 		<div
-			ref={setNodeRef}
+			ref={item.ref}
 			role="columnheader"
 			aria-colindex={column.index + 1}
 			aria-sort={sort ? (sort.direction === SortDirection.Asc ? 'ascending' : 'descending') : undefined}
@@ -80,10 +68,9 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 			data-key={column.key}
 			data-frozen={column.frozen || undefined}
 			data-frozen-last={lastFrozen || undefined}
-			data-dragging={isDragging || undefined}
+			data-dragging={item.dragging || undefined}
 			data-sorts={sorts || undefined}
-			{...dragAttributes}
-			{...listeners}
+			{...item.props}
 			tabIndex={sorts ? 0 : undefined}
 			onClick={(e) => (sorts ? store.sortByHeader(column.key, e.shiftKey) : openMenu(e.currentTarget))}
 			onKeyDown={(e) => {
@@ -154,17 +141,16 @@ export function HeaderRow<TRecord>({ columns, sticky }: HeaderRowProps<TRecord>)
 	const store = useGridStore<TRecord>();
 	const state = useStoreState(store);
 	const { features } = store;
-	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+	const { Sortable } = useDrag();
 	const rendered = [...columns.frozen, ...columns.rest];
 	const rows = store.nav.rows;
 	const loaded = new Set(rows.map((id) => store.lineOf({ recordId: '', lineId: id })!.recordId));
 	const count = state.selection.filter((id) => loaded.has(id)).length;
 	const all = loaded.size > 0 && count === loaded.size;
 
-	const onDragEnd = (e: DragEndEvent) => {
-		if (!e.over || e.active.id === e.over.id) return;
-		const from = store.layout.columns.find((c) => c.key === e.active.id);
-		const to = store.layout.columns.find((c) => c.key === e.over!.id);
+	const onMove = (fromKey: string, toKey: string) => {
+		const from = store.layout.columns.find((c) => c.key === fromKey);
+		const to = store.layout.columns.find((c) => c.key === toKey);
 		if (!from || !to) return;
 		// Frozen and unfrozen columns do not swap places by dragging.
 		if (from.frozen !== to.frozen) return;
@@ -210,18 +196,11 @@ export function HeaderRow<TRecord>({ columns, sticky }: HeaderRowProps<TRecord>)
 				</div>
 			) : null}
 			<PinnedCells store={store} record={null} columns={columns.pinStart} offset={gutter} />
-			<DndContext
-				sensors={sensors}
-				collisionDetection={closestCenter}
-				modifiers={[restrictToHorizontalAxis]}
-				onDragEnd={onDragEnd}
-			>
-				<SortableContext items={rendered.map((c) => c.key)} strategy={horizontalListSortingStrategy}>
-					{columns.frozen.map((c, i) => cell(c, i === columns.frozen.length - 1))}
-					{columns.spacer ? <div className="fg-spacer" style={{ width: columns.spacer }} /> : null}
-					{columns.rest.map((c) => cell(c))}
-				</SortableContext>
-			</DndContext>
+			<Sortable items={rendered.map((c) => c.key)} onMove={onMove}>
+				{columns.frozen.map((c, i) => cell(c, i === columns.frozen.length - 1))}
+				{columns.spacer ? <div className="fg-spacer" style={{ width: columns.spacer }} /> : null}
+				{columns.rest.map((c) => cell(c))}
+			</Sortable>
 			{tail && !features.columnVisibility ? (
 				<div className="fg-tail" style={{ width: tail }} data-pinned="" />
 			) : null}

@@ -8,7 +8,7 @@ import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef, useState }
 import { cardRows, cardsPerRow } from '../engine/cards';
 import { CardSize, InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
-import { DropZone, RecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import { useRowScroll } from './scroll-target';
@@ -19,6 +19,7 @@ const LINE_HEIGHT = 40;
 
 export function GalleryView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const view = store.view;
 	const lines = store.lines;

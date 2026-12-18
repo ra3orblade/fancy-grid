@@ -43,7 +43,7 @@ import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
 import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { cellMenuOf, editorKindOf, isInteractive } from './cells/util';
-import { type ResolvedFeatures, resolveFeatures } from './features';
+import { type GridCapabilities, type ResolvedFeatures, resolveFeatures } from './features';
 import { resolveMetrics } from './metrics';
 import { type SourceAdapter, createAdapter, sourceShape } from './source';
 
@@ -82,6 +82,8 @@ export interface GridState<TRecord = any> {
 export interface StoreDeps {
 	openMenu: (id: GridMenu, anchor: Element | DOMRect | null, data: Record<string, unknown>) => void;
 	closeMenus: () => void;
+	/** What the grid was built with; features needing a missing part are off. */
+	capabilities?: GridCapabilities;
 }
 
 const UNGROUPED = '';
@@ -165,7 +167,7 @@ export class GridStore<TRecord = any> {
 	constructor(config: GridConfig<TRecord>, deps: StoreDeps) {
 		this.config = config;
 		this.deps = deps;
-		this.features = resolveFeatures(config.features);
+		this.features = resolveFeatures(config.features, this.deps.capabilities);
 		this.metrics = resolveMetrics(config.chrome?.metrics);
 		this.propMap = propertyMap(config.properties);
 		this.adapter = this.makeAdapter();
@@ -276,7 +278,7 @@ export class GridStore<TRecord = any> {
 		if (config === this.config) return;
 		const prev = this.config;
 		this.config = config;
-		this.features = resolveFeatures(config.features);
+		this.features = resolveFeatures(config.features, this.deps.capabilities);
 		this.metrics = resolveMetrics(config.chrome?.metrics);
 		let reload = false;
 		if (config.properties !== prev.properties) {

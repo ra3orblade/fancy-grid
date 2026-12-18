@@ -3,10 +3,6 @@
  * `chrome.toolbar.left/right` list `ToolbarItem`s, dispatched by a switch.
  */
 
-import { DndContext, type DragEndEvent, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
-import { restrictToHorizontalAxis } from '@dnd-kit/modifiers';
-import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import clsx from 'clsx';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { conditionNeedsValue, flattenRules } from '../engine/filter';
@@ -24,6 +20,7 @@ import {
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { FilterRule, ViewState } from '../types/view';
+import { useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph, IconView, VIEW_ICONS, iconParam } from './icons';
 import type { GridStore } from './store';
@@ -53,23 +50,18 @@ function viewIcon<TRecord>(store: GridStore<TRecord>, kind: ViewKind): ReactNode
 }
 
 function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; view: ViewState; active: boolean }) {
-	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-		id: view.id,
-		disabled: !store.features.views.reorder,
-	});
-	const { role: _role, ...rest } = attributes;
+	const item = useDrag().useSortableItem(view.id, !store.features.views.reorder);
 	return (
 		<button
-			ref={setNodeRef}
+			ref={item.ref}
 			type="button"
 			role="tab"
 			aria-selected={active}
 			className="fg-tab"
 			data-active={active || undefined}
-			data-dragging={isDragging || undefined}
-			style={{ transform: CSS.Translate.toString(transform), transition }}
-			{...rest}
-			{...listeners}
+			data-dragging={item.dragging || undefined}
+			style={item.style}
+			{...item.props}
 			onClick={(e) => {
 				if (active) store.openMenu(GridMenu.ViewSettings, e.currentTarget, { viewId: view.id });
 				else store.setActiveView(view.id);
@@ -87,26 +79,18 @@ function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; 
 
 function ViewTabs<TRecord>({ store }: { store: GridStore<TRecord> }) {
 	const { views, activeViewId } = store.getState();
-	const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-	const onDragEnd = (e: DragEndEvent) => {
-		if (!e.over || e.active.id === e.over.id) return;
-		const to = views.findIndex((v) => v.id === e.over!.id);
-		if (to !== -1) store.moveView(String(e.active.id), to);
+	const { Sortable } = useDrag();
+	const onMove = (from: string, toId: string) => {
+		const to = views.findIndex((v) => v.id === toId);
+		if (to !== -1) store.moveView(from, to);
 	};
 	return (
 		<div className="fg-tabs" role="tablist">
-			<DndContext
-				sensors={sensors}
-				collisionDetection={closestCenter}
-				modifiers={[restrictToHorizontalAxis]}
-				onDragEnd={onDragEnd}
-			>
-				<SortableContext items={views.map((v) => v.id)} strategy={horizontalListSortingStrategy}>
-					{views.map((view) => (
-						<ViewTab key={view.id} store={store} view={view} active={view.id === activeViewId} />
-					))}
-				</SortableContext>
-			</DndContext>
+			<Sortable items={views.map((v) => v.id)} onMove={onMove}>
+				{views.map((view) => (
+					<ViewTab key={view.id} store={store} view={view} active={view.id === activeViewId} />
+				))}
+			</Sortable>
 			{store.features.views.create ? (
 				<button
 					type="button"

@@ -138,6 +138,30 @@ views: {
 
 The graph view and its worker are loaded on demand, so `pixi.js` and `d3` stay out of your main bundle until a graph is opened. With Vite, build workers as modules (`worker: { format: 'es' }`); see the [quickstart](docs/quickstart.md#graph) for bundlers that need the worker handed to them.
 
+## Smaller bundles
+
+`FancyGrid` from `@react-fancy-grid/core` carries every layout and the dnd-kit drag layer. When you only need tables, import it from `@react-fancy-grid/core/grid`: the grid and list layouts, no drag layer (row, column and view reordering are off), and no board, gallery, chart, d3 or dnd-kit.
+
+| Entry | Minified | Gzip |
+| --- | --- | --- |
+| `@react-fancy-grid/core` | 488 KB | 145 KB |
+| `@react-fancy-grid/core/grid` | 306 KB | 84 KB |
+
+Measured as one IIFE file with React and fancy-menus left out; CI fails when either entry grows more than 5% (`bun run size` in `packages/core`). To pick your own parts, build a `FancyGrid` with `createFancyGrid`:
+
+```ts
+import { createFancyGrid, GridView, ViewKind } from '@react-fancy-grid/core/grid';
+import { dndKitDrag } from '@react-fancy-grid/core/drag';
+import { BoardView } from '@react-fancy-grid/core/layouts';
+
+export const FancyGrid = createFancyGrid({
+	layouts: { [ViewKind.Grid]: GridView, [ViewKind.Board]: BoardView },
+	drag: dndKitDrag,
+});
+```
+
+A layout left out is not offered in the view settings, and a stored view of one opens as a grid.
+
 ## Documentation
 
 - [Quickstart](docs/quickstart.md): properties, views and layouts, data sources, features, lifecycle.

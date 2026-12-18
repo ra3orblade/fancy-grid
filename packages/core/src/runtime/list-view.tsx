@@ -7,13 +7,14 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
-import { DropZone, RecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import { useRowScroll } from './scroll-target';
 
 export function ListView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const view = store.view;
 	const lines = store.lines;

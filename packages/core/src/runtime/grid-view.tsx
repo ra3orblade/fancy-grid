@@ -43,7 +43,7 @@ import type { GroupInfo } from '../types/source';
 import { Tag, renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf } from './cells/util';
-import { DropZone, RecordDnd, useRecordDnd } from './dnd';
+import { DropZone, useDrag } from './drag';
 import { FilterRow } from './filter-row';
 import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
@@ -284,7 +284,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 	const { store, line, columns } = p;
 	const { gutter } = columns;
 	const { rowSelection } = store.features;
-	const dnd = useRecordDnd(store, line);
+	const dnd = useDrag().useRecordDnd(store, line);
 	const { measure } = p;
 	const dndRef = dnd.ref;
 	const ref = useCallback(
@@ -442,6 +442,7 @@ function FooterCells<TRecord>({ store, columns, groupId }: FooterCellsProps<TRec
 
 export function GridView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
+	const { RecordDnd } = useDrag();
 	const state = useStoreState(store);
 	const { features } = store;
 	const view = store.view;

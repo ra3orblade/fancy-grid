@@ -4,6 +4,8 @@ import { type ReactNode, act } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { type Mock, vi } from 'vitest';
 import { type Task, properties, tasks } from '../engine/fixtures';
+import { dndKitDrag } from '../runtime/dnd';
+import { DragContext } from '../runtime/drag';
 import { StoreContext } from '../runtime/hooks';
 import { GridStore, registerStore } from '../runtime/store';
 import { SourceKind } from '../types/enums';
@@ -76,8 +78,13 @@ export function makeStore(overrides: Partial<GridConfig<Task>> = {}): Made {
 	return { store, openMenu, closeMenus, config };
 }
 
+/** Provide the store, and the dnd-kit drag layer the package's `FancyGrid` carries. */
 export function withStore(store: GridStore<any>, node: ReactNode): ReactNode {
-	return <StoreContext.Provider value={store}>{node}</StoreContext.Provider>;
+	return (
+		<DragContext.Provider value={dndKitDrag}>
+			<StoreContext.Provider value={store}>{node}</StoreContext.Provider>
+		</DragContext.Provider>
+	);
 }
 
 export function click(el: Element | null | undefined): void {

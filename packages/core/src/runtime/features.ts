@@ -75,7 +75,20 @@ export const DEFAULT_VIEW_KINDS = [
 const on = (f: Feature<any> | undefined, dflt = true): boolean => (f === undefined ? dflt : f !== false);
 const opts = <T extends object>(f: Feature<T> | undefined): Partial<T> => (typeof f === 'object' && f ? f : {});
 
-export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
+/**
+ * What the grid was built with (`createFancyGrid`). Features that need a
+ * missing part resolve to off, and their UI disappears with them.
+ */
+export interface GridCapabilities {
+	/** Layouts it can draw. Default: all. */
+	kinds?: ViewKind[];
+	/** It has a drag layer. Without one, row, column and view reordering are off. Default true. */
+	drag?: boolean;
+}
+
+export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = {}): ResolvedFeatures {
+	const drag = can.drag !== false;
+	const drawable = (kind: ViewKind) => kind === ViewKind.Custom || !can.kinds || can.kinds.includes(kind);
 	const frozen = opts(f.frozen);
 	const selection = opts(f.rowSelection);
 	const clipboard = opts(f.clipboard);
@@ -91,7 +104,7 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 
 	return {
 		columnResize: on(f.columnResize),
-		columnReorder: on(f.columnReorder),
+		columnReorder: drag && on(f.columnReorder),
 		columnVisibility: on(f.columnVisibility),
 		frozen: {
 			enabled: on(f.frozen),
@@ -105,7 +118,7 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 			mode,
 			checkboxColumn: selection.checkboxColumn ?? true,
 		},
-		rowReorder: on(f.rowReorder),
+		rowReorder: drag && on(f.rowReorder),
 		cellNavigation: on(f.cellNavigation),
 		rangeSelection: on(f.rangeSelection) && on(f.cellNavigation),
 		clipboard: {
@@ -153,8 +166,8 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 			rename: viewsOn && (views.rename ?? true),
 			duplicate: viewsOn && (views.duplicate ?? true),
 			remove: viewsOn && (views.remove ?? true),
-			reorder: viewsOn && (views.reorder ?? true),
-			kinds: viewsOn ? (views.kinds ?? DEFAULT_VIEW_KINDS) : [],
+			reorder: viewsOn && drag && (views.reorder ?? true),
+			kinds: viewsOn ? (views.kinds ?? DEFAULT_VIEW_KINDS).filter(drawable) : [],
 		},
 		rowOpen: { enabled: on(f.rowOpen), trigger: opts(f.rowOpen).trigger ?? RowOpenTrigger.Button },
 		interactiveContent: {

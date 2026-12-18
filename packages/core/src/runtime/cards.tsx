@@ -27,7 +27,7 @@ import type { GroupInfo } from '../types/source';
 import { renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf, isEditor } from './cells/util';
-import { useRecordDnd } from './dnd';
+import { useDrag } from './drag';
 import { groupLabel } from './grid-view';
 import { Glyph } from './icons';
 import type { EditingState, GridStore } from './store';
@@ -103,7 +103,7 @@ export interface CardProps<TRecord> {
 function CardInner<TRecord>(p: CardProps<TRecord>) {
 	const { store, line, columns } = p;
 	const { rowSelection, rowOpen } = store.features;
-	const dnd = useRecordDnd(store, line);
+	const dnd = useDrag().useRecordDnd(store, line);
 	const titleColumn = columns.find((c) => c.property.primary) ?? columns[0];
 	const src = p.cover ? coverUrl(line.record, p.cover) : null;
 	const field = (column: ColumnLayout<TRecord>, title = false) => (

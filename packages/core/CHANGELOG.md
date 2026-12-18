@@ -23,6 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `StoreSource.isEqual`: for stores that poll or refetch, unchanged records keep their earlier objects, so their rows are not drawn again.
 - A reload that returns the same records keeps the buckets, groups and line objects, and lines that did not change keep theirs: only rows whose record changed draw again.
 - Fixed: every visible row re-rendered on any state change (the record drag sensor got new options on each render, which gave dnd-kit new activators).
+- `@react-fancy-grid/core/grid`: a `FancyGrid` with the grid and list layouts and no drag layer, 306 KB minified against 488 KB for the full one. `createFancyGrid({ layouts, drag })` builds one from any set of layouts (`@react-fancy-grid/core/layouts`) and the dnd-kit drag layer (`@react-fancy-grid/core/drag`); features that need a missing part are off. CI checks both entries' sizes.
 - Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 
 ## 0.1.0
