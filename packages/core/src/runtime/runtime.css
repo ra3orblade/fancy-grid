@@ -405,6 +405,63 @@
 
 /* ─── Grid ────────────────────────────────────────────────────────────── */
 
+/*
+ * chrome.height: GridHeight.Auto. Row layouts (data-fits) are as tall as their
+ * rows, up to --fg-max-height; the others take the max height or
+ * --fg-fallback-height. Without a max height the rows scroll with the page
+ * (data-page-scroll): the scroller only scrolls sideways and the header and
+ * footer stick to the page from wrappers outside it.
+ */
+.fg-root[data-height="auto"] {
+	height: auto;
+}
+
+.fg-root[data-height="auto"] > .fg-grid {
+	flex: none;
+	height: var(--fg-max-height, var(--fg-fallback-height));
+}
+
+.fg-root[data-height="auto"] > .fg-grid[data-fits] {
+	height: auto;
+}
+
+.fg-grid[data-fits] > .fg-scroller {
+	max-height: var(--fg-max-height, none);
+}
+
+.fg-grid[data-page-scroll] {
+	flex-direction: column;
+}
+
+.fg-grid[data-page-scroll] > .fg-scroller {
+	flex: none;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior: auto;
+}
+
+.fg-head-wrap,
+.fg-foot-wrap {
+	flex: none;
+	overflow: hidden;
+	z-index: var(--fg-z-head);
+}
+
+.fg-head-wrap[data-sticky] {
+	position: sticky;
+	top: 0;
+}
+
+.fg-foot-wrap {
+	position: sticky;
+	bottom: 0;
+	border-top: 1px solid var(--fg-border);
+}
+
+.fg-foot-wrap > .fg-foot {
+	height: var(--fg-foot-height);
+}
+
 .fg-grid {
 	position: relative;
 	display: flex;

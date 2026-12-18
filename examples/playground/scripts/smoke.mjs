@@ -482,6 +482,66 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── A grid inside a page: auto height, flex and pinned columns ─────────
+{
+	const page = await open('embedded');
+	const geometry = () =>
+		page.evaluate(() => {
+			const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+			const scroller = document.querySelector('.fg-scroller');
+			return {
+				pageScroll: document.querySelector('.page').scrollTop,
+				headTop: Math.round(r('.fg-head-wrap').top),
+				pageTop: Math.round(r('.page').top),
+				scrollerScrolls: scroller.scrollHeight > scroller.clientHeight + 1,
+				rows: document.querySelectorAll('.fg-body > .fg-row[data-line]').length,
+				firstVisible: [...document.querySelectorAll('.fg-body > .fg-row[data-line]')]
+					.filter((el) => el.getBoundingClientRect().bottom > r('.fg-head-wrap').bottom)
+					.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
+					?.getAttribute('data-index'),
+				grid: Math.round(r('.fg-grid').height),
+				canvas: Math.round(r('.fg-canvas').width),
+				scrollerWidth: scroller.clientWidth,
+				name: Math.round(r('.fg-head-cell[data-key="name"]').width),
+				tail: Math.round(r('.fg-head-add').right),
+				gridRight: Math.round(r('.fg-grid').right),
+				dot: !!document.querySelector('.fg-body .fg-pin-cell[data-pin="start"] .dot'),
+				menu: !!document.querySelector('.fg-body .fg-tail .row-menu'),
+			};
+		});
+	const before = await geometry();
+	expect('embedded: the grid is as tall as its 400 rows', before.grid, (h) => h > 400 * 36);
+	expect('embedded: its scroller does not scroll down', before.scrollerScrolls, false);
+	expect('embedded: rows are still virtualised', before.rows, (n) => n > 5 && n < 60);
+	expect('embedded: the flex column fills the width', before.canvas, before.scrollerWidth);
+	expect('embedded: the name column flexed past its min', before.name, (w) => w > 200);
+	expect('embedded: the tail sits at the right edge', before.tail, before.gridRight);
+	expect('embedded: pinned cells render', [before.dot, before.menu], [true, true]);
+
+	await page.$eval('.page', (el) => el.scrollTo(0, 3000));
+	await sleep(300);
+	const after = await geometry();
+	expect('embedded: the page scrolls', after.pageScroll, 3000);
+	expect('embedded: the header sticks to the top of the page', after.headTop, after.pageTop);
+	expect('embedded: rows follow the page scroll', Number(after.firstVisible), (i) => i > 60 && i < 90);
+	expect('embedded: still virtualised after scrolling', after.rows, (n) => n > 5 && n < 60);
+
+	// The row menu button keeps its click; a click elsewhere on the row opens it.
+	// (The first visible row is partly under the sticky header, so use one further down.)
+	const logs = [];
+	page.on('console', (m) => logs.push(m.text()));
+	const row = await page.$(`.fg-body .fg-row[data-index="${Number(after.firstVisible) + 3}"]`);
+	await (await row.$('.row-menu')).click();
+	await (await row.$('.fg-pin-cell[data-pin="start"]')).click();
+	await sleep(100);
+	expect(
+		'embedded: menu button, then row click',
+		logs.map((l) => l.split(' ')[0]),
+		['menu', 'open']
+	);
+	await page.close();
+}
+
 await browser.close();
 console.log(`\n${checks - failures.length}/${checks} checks passed`);
 if (failures.length) {

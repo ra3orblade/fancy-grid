@@ -1,7 +1,9 @@
 import { FancyGrid, type GridConfig } from '@react-fancy-grid/core';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { customGrid } from './examples/custom.config';
 import customSource from './examples/custom.config.tsx?raw';
+import { EmbeddedPage, embeddedGrid } from './examples/embedded.config';
+import embeddedSource from './examples/embedded.config.tsx?raw';
 import { mobxGrid } from './examples/mobx.config';
 import mobxSource from './examples/mobx.config.tsx?raw';
 import { queryGrid } from './examples/query.config';
@@ -11,12 +13,28 @@ import remoteSource from './examples/remote.config.tsx?raw';
 import { tasksGrid } from './examples/tasks.config';
 import tasksSource from './examples/tasks.config.tsx?raw';
 
-const examples: Array<{ id: string; label: string; file: string; source: string; config: GridConfig<any> }> = [
+const examples: Array<{
+	id: string;
+	label: string;
+	file: string;
+	source: string;
+	config: GridConfig<any>;
+	/** Page around the grid, for examples that show it embedded. */
+	Page?: (props: { children: ReactNode }) => ReactNode;
+}> = [
 	{ id: 'tasks', label: 'Tasks (in memory)', file: 'tasks.config.tsx', source: tasksSource, config: tasksGrid },
 	{ id: 'remote', label: '100k rows (remote)', file: 'remote.config.tsx', source: remoteSource, config: remoteGrid },
 	{ id: 'mobx', label: 'MobX store', file: 'mobx.config.tsx', source: mobxSource, config: mobxGrid },
 	{ id: 'query', label: 'TanStack Query', file: 'query.config.tsx', source: querySource, config: queryGrid },
 	{ id: 'custom', label: 'Customised', file: 'custom.config.tsx', source: customSource, config: customGrid },
+	{
+		id: 'embedded',
+		label: 'In a page',
+		file: 'embedded.config.tsx',
+		source: embeddedSource,
+		config: embeddedGrid,
+		Page: EmbeddedPage,
+	},
 ];
 
 const REPO = 'https://github.com/ra3orblade/fancy-grid';
@@ -65,7 +83,13 @@ export default function App() {
 				</button>
 			</header>
 			<main className="app-main">
-				<FancyGrid key={example.id} config={example.config} />
+				{example.Page ? (
+					<example.Page>
+						<FancyGrid key={example.id} config={example.config} />
+					</example.Page>
+				) : (
+					<FancyGrid key={example.id} config={example.config} />
+				)}
 				{code ? (
 					<aside className="app-code" aria-label={`Source of ${example.label}`}>
 						<header>

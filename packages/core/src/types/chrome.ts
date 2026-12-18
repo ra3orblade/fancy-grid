@@ -6,7 +6,7 @@
 import type { IconParam } from '@react-fancy-menus/core/types';
 import type { ReactNode } from 'react';
 import type { GridCtx } from './context';
-import type { CardSize, PropertyKind, RowHeight, ToolbarItemKind } from './enums';
+import type { CardSize, GridHeight, PropertyKind, RowHeight, ToolbarItemKind } from './enums';
 
 interface ToolbarItemBase {
 	/** Stable key; defaults to the kind. */
@@ -91,6 +91,11 @@ export interface GridMetrics {
 	boardColumnWidth: Record<CardSize, number>;
 	/** Narrowest a gallery card may get, per card size. */
 	galleryCardWidth: Record<CardSize, number>;
+	/**
+	 * With `chrome.height: GridHeight.Auto` and no `maxHeight`: the height of
+	 * layouts that cannot grow with their content (board, chart, graph, custom).
+	 */
+	fallbackHeight: number;
 }
 
 /** `chrome.metrics`: any subset; nested records merge with the defaults key by key. */
@@ -109,8 +114,10 @@ export interface ChromeConfig<TRecord = any> {
 	loading?: ReactNode | ((ctx: GridCtx<TRecord>) => ReactNode);
 	className?: string;
 	rowClassName?: (record: TRecord, ctx: GridCtx<TRecord>) => string | undefined;
-	/** Fixed height of the grid body. Default: fill the parent. */
-	height?: number | string;
+	/** Height of the grid: `GridHeight.Fill` (default), `GridHeight.Auto`, or a fixed number or CSS length. */
+	height?: number | string | GridHeight;
+	/** With `GridHeight.Auto`: grow up to this height, then scroll inside. */
+	maxHeight?: number | string;
 	/** Row, header and column sizes. Default `DEFAULT_METRICS`. */
 	metrics?: MetricsInit;
 }

@@ -48,6 +48,7 @@ import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph } from './icons';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useRowScroll } from './scroll-target';
 import type { EditingState, GridStore } from './store';
 
 const COL_OVERSCAN = 2;
@@ -461,9 +462,14 @@ export function GridView<TRecord = any>() {
 	const showFooter = store.canAggregate;
 
 	// ── Row virtualisation ──────────────────────────────────────────────
+	// Rows scroll in the grid's own scroller, or with the page when the grid is as tall as its rows.
+	const scroll = useRowScroll(store, scrollerRef, bodyRef);
+	const { margin, page } = scroll;
+	const headWrapRef = useRef<HTMLDivElement>(null);
+	const footWrapRef = useRef<HTMLDivElement>(null);
 	const virtualizer = useVirtualizer({
+		...scroll.options,
 		count: lines.length,
-		getScrollElement: () => scrollerRef.current,
 		estimateSize: (i) => lineHeight(lines[i]!, rowHeight, metrics),
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 8,
@@ -504,6 +510,19 @@ export function GridView<TRecord = any>() {
 			if (frame) cancelAnimationFrame(frame);
 		};
 	}, []);
+
+	// The page-scroll header and footer sit outside the scroller; keep them level with it.
+	useLayoutEffect(() => {
+		const el = scrollerRef.current;
+		if (!el || !page) return;
+		const sync = () => {
+			if (headWrapRef.current) headWrapRef.current.scrollLeft = el.scrollLeft;
+			if (footWrapRef.current) footWrapRef.current.scrollLeft = el.scrollLeft;
+		};
+		sync();
+		el.addEventListener('scroll', sync, { passive: true });
+		return () => el.removeEventListener('scroll', sync);
+	}, [page]);
 
 	// Flex columns share what the viewport leaves after the gutter.
 	useLayoutEffect(() => {
@@ -556,7 +575,7 @@ export function GridView<TRecord = any>() {
 		scrollerRef.current?.scrollTo({ top: 0, left: 0 });
 	}, [view.id]);
 	useLayoutEffect(() => {
-		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+		if (state.scrollRev) scroll.toTop();
 	}, [state.scrollRev]);
 
 	// ── Infinite loading (remote sources) ───────────────────────────────
@@ -727,14 +746,28 @@ export function GridView<TRecord = any>() {
 					aria-label={view.name}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					data-loading={state.loading || undefined}
+					data-fits={store.autoHeight || undefined}
+					data-page-scroll={page || undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
 					onCut={(e) => handleCopy(store, e, true)}
 					onPaste={(e) => handlePaste(store, e)}
 				>
+					{page ? (
+						// Rows scroll with the page: the header sticks to it from outside the sideways scroller.
+						<div
+							ref={headWrapRef}
+							className="fg-head-wrap"
+							data-sticky={features.stickyHeader || undefined}
+						>
+							<div style={{ width }}>
+								<HeaderRow columns={columns} sticky={false} />
+							</div>
+						</div>
+					) : null}
 					<div ref={scrollerRef} className="fg-scroller">
 						<div className="fg-canvas" style={{ width }}>
-							<HeaderRow columns={columns} sticky={features.stickyHeader} />
+							{page ? null : <HeaderRow columns={columns} sticky={features.stickyHeader} />}
 							{/* biome-ignore lint/a11y/useKeyWithMouseEvents: range dragging is pointer-only; Shift+arrows is the keyboard path */}
 							<div
 								ref={bodyRef}
@@ -750,7 +783,7 @@ export function GridView<TRecord = any>() {
 									const line = lines[item.index];
 									if (!line) return null;
 									const style: CSSProperties = {
-										transform: `translateY(${item.start}px)`,
+										transform: `translateY(${item.start - margin}px)`,
 										width,
 										height: item.size,
 									};
@@ -769,7 +802,7 @@ export function GridView<TRecord = any>() {
 												columns={columns}
 												idPrefix={idPrefix}
 												width={width}
-												top={item.start}
+												top={item.start - margin}
 												height={wrap ? undefined : item.size}
 												index={item.index}
 												activeKey={isActive ? state.activeCell!.key : null}
@@ -884,13 +917,20 @@ export function GridView<TRecord = any>() {
 											))}
 								</div>
 							) : null}
-							{showFooter ? (
+							{showFooter && !page ? (
 								<div className="fg-row fg-foot fg-foot-sticky" style={{ width }}>
 									<FooterCells store={store} columns={columns} version={state.buckets} />
 								</div>
 							) : null}
 						</div>
 					</div>
+					{showFooter && page ? (
+						<div ref={footWrapRef} className="fg-foot-wrap">
+							<div className="fg-row fg-foot" style={{ width }}>
+								<FooterCells store={store} columns={columns} version={state.buckets} />
+							</div>
+						</div>
+					) : null}
 					{state.loading ? (
 						<div className="fg-loading" role="status">
 							{store.t('loading')}

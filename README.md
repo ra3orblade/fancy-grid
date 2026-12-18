@@ -81,7 +81,7 @@ export function App() {
 }
 ```
 
-The grid fills its container, so give it a height. No Tailwind or other CSS setup is needed: the runtime styles itself through `.fg-*` classes and `--fg-*` custom properties.
+The grid fills its container, so give it a height, or set `chrome.height: GridHeight.Auto` to make it as tall as its rows ([recipe](docs/recipes.md#a-grid-inside-a-page)). No Tailwind or other CSS setup is needed: the runtime styles itself through `.fg-*` classes and `--fg-*` custom properties.
 
 ## What it does
 

@@ -169,6 +169,49 @@
 }
 
 /* The example's source, beside the grid it configures. */
+/* Example 6: a page that scrolls, with the grid inside it. */
+.page {
+	height: 100%;
+	overflow: auto;
+	/* No bottom padding: a sticky footer stops that far above the page's edge. */
+	padding: 0 32px;
+}
+
+.page article {
+	max-width: 640px;
+	padding: 24px 0;
+}
+
+.page-foot {
+	padding: 48px 0 400px;
+	color: var(--fg-muted-fg);
+}
+
+.dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--fg-border);
+}
+
+.dot[data-done] {
+	background: var(--fg-accent);
+}
+
+.row-menu {
+	width: 28px;
+	height: 24px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+}
+
+.row-menu:hover {
+	background: var(--fg-control-hover-bg);
+}
+
 .app-main:has(.app-code) {
 	display: flex;
 }

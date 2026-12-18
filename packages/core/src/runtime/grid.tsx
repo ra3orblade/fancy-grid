@@ -7,7 +7,7 @@ import { useMenu } from '@react-fancy-menus/core/runtime';
 import clsx from 'clsx';
 import { type CSSProperties, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { MENU_GROUP, gridMenus } from '../menus';
-import { GridMenu, ViewKind } from '../types/enums';
+import { GridHeight, GridMenu, ViewKind } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
 import { BoardView } from './board-view';
 import { ChartView } from './chart-view';
@@ -124,17 +124,21 @@ function GridRoot<TRecord>({
 }: { store: GridStore<TRecord>; className?: string; style?: CSSProperties }) {
 	const rowHeight = useGridSelector((_, s) => s.rowHeight);
 	const { config, metrics } = store;
-	const height = config.chrome?.height;
+	const { height, maxHeight } = config.chrome ?? {};
+	const auto = height === GridHeight.Auto;
 	const tokens = useMemo(() => metricsTokens(metrics, rowHeight), [metrics, rowHeight]);
+	const cssLength = (v: number | string) => (typeof v === 'number' ? `${v}px` : v);
 	return (
 		<div
 			className={clsx('fg-root', config.chrome?.className, className)}
 			style={{
 				...tokens,
+				...(maxHeight !== undefined ? ({ '--fg-max-height': cssLength(maxHeight) } as CSSProperties) : null),
 				...(config.theme as CSSProperties | undefined),
-				...(height !== undefined ? { height } : null),
+				...(height !== undefined && height !== GridHeight.Fill && !auto ? { height } : null),
 				...style,
 			}}
+			data-height={auto ? GridHeight.Auto : undefined}
 			data-fg-grid-id={config.id}
 		>
 			<Toolbar />

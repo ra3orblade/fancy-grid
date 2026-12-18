@@ -56,6 +56,34 @@ A date cell opens a calendar. Arrow keys move by day and week, PageUp / PageDown
 
 `includeTime` adds a time field, `weekStart` sets the first weekday (0 = Sunday, default Monday), and `locale` drives month and weekday names. To use the browser's own date input instead, disable the picker: `menus: { [GridMenu.CellDate]: false }`.
 
+## A grid inside a page
+
+```ts
+chrome: { height: GridHeight.Auto }                    // as tall as its rows; scrolls with the page
+chrome: { height: GridHeight.Auto, maxHeight: 480 }    // grows to 480px, then scrolls inside
+chrome: { height: 600 }                                // fixed (default: GridHeight.Fill, the parent's height)
+```
+
+Without `maxHeight`, the rows scroll with the nearest scrolling ancestor (or the window) and stay virtualised; the header sticks to the top of that ancestor and the footer to its bottom. Sticky edges respect the ancestor's padding, so pad its content, not the ancestor itself. Board, chart and graph views cannot grow with their content: they take `maxHeight`, or `chrome.metrics.fallbackHeight`. See `embedded.config.tsx`.
+
+## Columns that fill the width
+
+```ts
+{ key: 'name', kind: PropertyKind.Text, name: 'Task', primary: true, width: { flex: 1, min: 200 } },
+{ key: 'notes', kind: PropertyKind.LongText, name: 'Notes', width: { flex: 2 } },
+```
+
+Flex columns share what the other columns leave of the viewport, by weight, within their `min` and `max`. Resizing one gives it a fixed width in the view; double-clicking the resize handle makes it flex again.
+
+## Pinned edge columns
+
+```ts
+{ key: 'state', kind: PropertyKind.Custom, name: 'State', pin: Pin.Start, width: { default: 28 }, cell: { render: (v) => <Dot on={v} /> } },
+{ key: 'actions', kind: PropertyKind.Custom, name: 'Actions', pin: Pin.End, width: { default: 40 }, cell: { render: (_, r) => <RowMenu record={r} /> } },
+```
+
+A pinned column sits at an edge, outside the column order: `Pin.Start` after the row checkbox, `Pin.End` in the trailing column, which then stays in view while the columns scroll. Pinned columns have no header label, are not listed in views, and are left out of filter, sort, group, search, charts and copy. They are display-only and never take the active cell; buttons and links inside them keep their own clicks (`features.interactiveContent`).
+
 ## Read-only cells
 
 ```ts

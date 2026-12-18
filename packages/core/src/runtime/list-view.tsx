@@ -10,6 +10,7 @@ import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, 
 import { DropZone, RecordDnd } from './dnd';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useRowScroll } from './scroll-target';
 
 export function ListView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
@@ -20,10 +21,13 @@ export function ListView<TRecord = any>() {
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const scrollerRef = useRef<HTMLDivElement>(null);
+	const bodyRef = useRef<HTMLDivElement>(null);
 
+	// Rows scroll in the view's own scroller, or with the page when the grid is as tall as its rows.
+	const scroll = useRowScroll(store, scrollerRef, bodyRef);
 	const virtualizer = useVirtualizer({
+		...scroll.options,
 		count: lines.length,
-		getScrollElement: () => scrollerRef.current,
 		estimateSize: (i) => {
 			const kind = lines[i]!.kind;
 			const { metrics } = store;
@@ -43,7 +47,7 @@ export function ListView<TRecord = any>() {
 		if (index !== -1) virtualizer.scrollToIndex(index, { align: 'auto' });
 	});
 	useLayoutEffect(() => {
-		if (state.scrollRev) scrollerRef.current?.scrollTo({ top: 0 });
+		if (state.scrollRev) scroll.toTop();
 	}, [state.scrollRev]);
 	const visible = items.flatMap((item) => lines[item.index] ?? []);
 	useLoadMore(store, lines, visible, !!state.groups);
@@ -68,6 +72,8 @@ export function ListView<TRecord = any>() {
 					aria-busy={state.loading || undefined}
 					aria-activedescendant={activeCellId(store, idPrefix)}
 					data-loading={state.loading || undefined}
+					data-fits={store.autoHeight || undefined}
+					data-page-scroll={scroll.page || undefined}
 					data-dragging={dnd.ids.length ? '' : undefined}
 					onKeyDown={(e) => handleGridKeyDown(store, e)}
 					onCopy={(e) => handleCopy(store, e)}
@@ -75,12 +81,17 @@ export function ListView<TRecord = any>() {
 					onPaste={(e) => handlePaste(store, e)}
 				>
 					<div ref={scrollerRef} className="fg-scroller">
-						<div className="fg-body" style={{ height: virtualizer.getTotalSize() }} {...handlers}>
+						<div
+							ref={bodyRef}
+							className="fg-body"
+							style={{ height: virtualizer.getTotalSize() }}
+							{...handlers}
+						>
 							{items.map((item) => {
 								const line = lines[item.index];
 								if (!line) return null;
 								const style: CSSProperties = {
-									transform: `translateY(${item.start}px)`,
+									transform: `translateY(${item.start - scroll.margin}px)`,
 									height: item.size,
 								};
 

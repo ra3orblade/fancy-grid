@@ -25,6 +25,7 @@ import {
 	AnalyticsEventKind,
 	EditorKind,
 	EmptyPlacement,
+	GridHeight,
 	type GridMenu,
 	HeaderClick,
 	InsertPlacement,
@@ -306,6 +307,16 @@ export class GridStore<TRecord = any> {
 		this.space = space;
 		if (this.layout.flexible) this.set({});
 	};
+
+	/** `chrome.height: GridHeight.Auto`: the grid is as tall as its rows. */
+	get autoHeight(): boolean {
+		return this.config.chrome?.height === GridHeight.Auto;
+	}
+
+	/** Auto height with no max height: rows scroll with the page, virtualised against its scrolling ancestor. */
+	get pageScroll(): boolean {
+		return this.autoHeight && this.config.chrome?.maxHeight === undefined;
+	}
 
 	/** Leading column with the drag handle and row checkbox; 0 when neither is on. */
 	get gutterWidth(): number {

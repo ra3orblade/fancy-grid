@@ -1,8 +1,10 @@
+import { MenuProvider } from '@react-fancy-menus/core';
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { properties } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
+	GridHeight,
 	GridIcon,
 	GridMenu,
 	HeaderClick,
@@ -13,7 +15,9 @@ import {
 	SortDirection,
 	ViewKind,
 } from '../types/enums';
+import type { GridConfig } from '../types/grid-config';
 import type { PropertySpec } from '../types/property';
+import { FancyGrid } from './grid';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
 import { DEFAULT_METRICS, metricsTokens, resolveMetrics } from './metrics';
@@ -401,5 +405,51 @@ describe('pinned columns', () => {
 		const { el } = withPins({ features: { columnVisibility: false } });
 		expect(el.querySelector('.fg-head .fg-head-add')).toBeNull();
 		expect(el.querySelector<HTMLElement>('.fg-head .fg-tail[data-pinned]')!.style.width).toBe('34px');
+	});
+});
+
+describe('auto height', () => {
+	const auto = (chrome: GridConfig['chrome']) => {
+		const made = makeStore({ chrome });
+		const el = render(
+			<MenuProvider>
+				<FancyGrid config={made.store.config} />
+			</MenuProvider>
+		);
+		return { ...made, el };
+	};
+
+	it('fills the parent by default', () => {
+		const { el } = auto(undefined);
+		expect(el.querySelector('.fg-root')!.getAttribute('data-height')).toBeNull();
+		expect(el.querySelector('.fg-grid')!.hasAttribute('data-page-scroll')).toBe(false);
+	});
+
+	it('scrolls with the page without a max height, with the header and footer outside the scroller', () => {
+		const { el } = auto({ height: GridHeight.Auto });
+		const root = el.querySelector<HTMLElement>('.fg-root')!;
+		expect(root.dataset.height).toBe(GridHeight.Auto);
+		expect(root.style.height).toBe('');
+		const grid = el.querySelector<HTMLElement>('.fg-grid')!;
+		expect(grid.hasAttribute('data-page-scroll')).toBe(true);
+		expect(grid.querySelector(':scope > .fg-head-wrap[data-sticky] .fg-head')).not.toBeNull();
+		expect(grid.querySelector('.fg-scroller .fg-head')).toBeNull();
+		// Rows still virtualise, now against the window.
+		expect(rows(el).length).toBeGreaterThan(0);
+	});
+
+	it('grows up to a max height and then scrolls inside', () => {
+		const { el } = auto({ height: GridHeight.Auto, maxHeight: 400 });
+		const root = el.querySelector<HTMLElement>('.fg-root')!;
+		expect(root.style.getPropertyValue('--fg-max-height')).toBe('400px');
+		const grid = el.querySelector<HTMLElement>('.fg-grid')!;
+		expect(grid.hasAttribute('data-fits')).toBe(true);
+		expect(grid.hasAttribute('data-page-scroll')).toBe(false);
+		expect(grid.querySelector('.fg-scroller .fg-head')).not.toBeNull();
+	});
+
+	it('keeps a fixed height as given', () => {
+		const { el } = auto({ height: 320 });
+		expect(el.querySelector<HTMLElement>('.fg-root')!.style.height).toBe('320px');
 	});
 });

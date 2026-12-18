@@ -141,6 +141,17 @@ export enum SortDirection {
 	Desc = 'desc',
 }
 
+/** How tall the grid is (`chrome.height`, besides a fixed number or CSS length). */
+export enum GridHeight {
+	/** Fill the parent. */
+	Fill = 'fill',
+	/**
+	 * As tall as the rows (up to `chrome.maxHeight`); without a max height the
+	 * rows scroll with the page and virtualise against its scrolling ancestor.
+	 */
+	Auto = 'auto',
+}
+
 /** A column fixed to an edge of the grid, outside the user's column order. */
 export enum Pin {
 	/** After the gutter, before every other column. */

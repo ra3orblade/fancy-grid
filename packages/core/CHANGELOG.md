@@ -8,6 +8,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `SourceKind.Store`: records owned by the host's state library (MobX, TanStack Query, Zustand, Redux…) through `getSnapshot` + `subscribe`. Loading state, paging, updates, creation, removal and reordering are handed to the store; pending writes are drawn over the snapshot until their promise settles.
 - A grid whose source kind changes while mounted now listens to the new source.
 - A source config that adds or drops a method (`update`, `remove`, `reorder`…) while mounted is followed at once; before, the methods were fixed by the first config.
+- `chrome.metrics`: row, header, footer, group and add-row heights, gutter and tail widths, default column widths (overall, primary and per kind), board column and gallery card widths. Merged over `DEFAULT_METRICS` and written back as `--fg-*` tokens.
+- `icons`: every built-in icon goes through one resolver keyed by `GridIcon`, so any of them can be replaced.
+- `features.interactiveContent`: buttons, links, inputs and `[data-fg-interactive]` inside custom cells and cards keep their own clicks and keys instead of selecting, editing, dragging or opening the row. The selector is configurable.
+- `RowOpenTrigger.RowClick`: a plain click on a row or card opens the record.
+- `features.sorting.headerClick: HeaderClick.Sort`: a header click sorts (Shift adds a sort), stepping through `sorting.cycle`; the column menu moves to a caret button and right-click.
+- `PropertyWidth.flex`: columns that share the leftover width by weight, within `min` and `max`.
+- `PropertyBase.pin` (`Pin.Start`, `Pin.End`): display-only columns at the edges of the grid, outside the column order and the pickers.
+- `chrome.height: GridHeight.Auto` with optional `chrome.maxHeight`: the grid, list and gallery grow with their rows; without a max height they scroll with the page and stay virtualised.
+- Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 
 ## 0.1.0
 

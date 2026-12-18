@@ -36,6 +36,37 @@ defineGrid({ /* … */ theme: { '--fg-accent': 'rebeccapurple' } });
 | Type | `--fg-font`, `--fg-font-size`, `--fg-font-size-small`, `--fg-line-height` |
 | Motion and layers | `--fg-duration`, `--fg-duration-control`, `--fg-z-frozen`, `--fg-z-head` |
 
+## Sizes and density
+
+Row heights, header and footer heights, the gutter, default column widths and card widths are numbers the virtualiser needs, so they are set in `chrome.metrics` rather than CSS. Every key is optional and merges over `DEFAULT_METRICS`:
+
+```ts
+// A compact table.
+defineGrid({
+	/* … */
+	chrome: {
+		metrics: {
+			rowHeights: { [RowHeight.Short]: 28 },
+			headerHeight: 30,
+			footerHeight: 30,
+			gutterWidth: 36,
+			columnWidth: { default: 140, kinds: { [PropertyKind.Checkbox]: 64 } },
+		},
+	},
+	theme: { '--fg-cell-padding-x': '6px', '--fg-font-size': '12px' },
+});
+```
+
+The grid writes the resolved sizes back as tokens (`--fg-row-height`, `--fg-head-height`, `--fg-foot-height`, `--fg-group-height`, `--fg-add-height`, …) for your own CSS to read. Set them through `metrics`, not CSS, or rows and virtual positions will disagree.
+
+## Icons
+
+Every built-in icon goes through `icons`, keyed by `GridIcon`. Pass any `IconParam` (a component, element or name your fancy-menus setup knows):
+
+```ts
+defineGrid({ /* … */ icons: { [GridIcon.Search]: MySearchIcon, [GridIcon.KindText]: <TextIcon /> } });
+```
+
 Surface, text, border, danger, font-size and duration tokens fall back to the matching fancy-menus token (`--fm-surface-bg`, `--fm-surface-fg`, …), so theming fancy-menus themes the grid with it.
 
 Menus open outside the grid's element, so the grid passes its `chrome.className` and `theme` on to its own menu bodies (filter, sort, pickers, view settings). The list-style menus drawn by fancy-menus (column, group, properties) follow the `--fm-*` tokens instead.
