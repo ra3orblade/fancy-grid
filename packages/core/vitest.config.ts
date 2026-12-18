@@ -5,5 +5,7 @@ export default defineConfig({
 		environment: 'happy-dom',
 		include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
 		globals: false,
+		// Let runtime.css through as text, for the test that derives grid.css from it.
+		css: { include: [/runtime\.css/] },
 	},
 });

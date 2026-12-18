@@ -1,5 +1,18 @@
 import { copyFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig } from 'tsup';
+import { entrySources, gridCss } from './src/css/grid-css';
+
+/** Every file under `src`, by path relative to it. */
+function sourceFiles(dir = 'src', base = ''): Record<string, string> {
+	const files: Record<string, string> = {};
+	for (const entry of readdirSync(join(dir, base), { withFileTypes: true })) {
+		const path = base ? `${base}/${entry.name}` : entry.name;
+		if (entry.isDirectory()) Object.assign(files, sourceFiles(dir, path));
+		else files[path] = readFileSync(join(dir, path), 'utf8');
+	}
+	return files;
+}
 
 // Entry points mirror the package "exports" map. Runtime deps + peerDeps are
 // externalized by tsup automatically (read from package.json).
@@ -25,6 +38,9 @@ export default defineConfig({
 	// runtime.css is shipped verbatim so `@react-fancy-grid/core/runtime.css` resolves.
 	onSuccess: async () => {
 		copyFileSync('src/runtime/runtime.css', 'dist/runtime/runtime.css');
+		// The grid-only entry's stylesheet: runtime.css without the other layouts' rules (SW-14).
+		const { grid, layouts } = entrySources(sourceFiles());
+		writeFileSync('dist/grid.css', gridCss(readFileSync('src/runtime/runtime.css', 'utf8'), grid, layouts));
 		// The source names the worker by its .ts file (so dev servers resolve it); the build ships .js.
 		let rewritten = 0;
 		for (const name of readdirSync('dist')) {

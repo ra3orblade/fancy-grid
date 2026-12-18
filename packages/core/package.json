@@ -1,6 +1,6 @@
 {
 	"name": "@react-fancy-grid/core",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "Declarative data view for React: an Airtable/Notion-style grid, list, board, gallery, chart and graph from one typed config.",
 	"license": "MIT",
 	"repository": {
@@ -67,7 +67,8 @@
 			"import": "./dist/menus/index.js"
 		},
 		"./graph.worker": "./dist/graph.worker.js",
-		"./runtime.css": "./dist/runtime/runtime.css"
+		"./runtime.css": "./dist/runtime/runtime.css",
+		"./grid.css": "./dist/grid.css"
 	},
 	"files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
 	"publishConfig": {

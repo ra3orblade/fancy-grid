@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Task, properties, tasks } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
+	Align,
 	CardAspect,
 	CardCover,
 	CardSize,
@@ -301,6 +302,28 @@ describe('current record (master/detail)', () => {
 		click(el.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line] .fg-open')[0]!);
 		expect(changes).toEqual(['a']);
 		expect(currentRows(el)).toHaveLength(1);
+	});
+});
+
+describe('header alignment', () => {
+	const cell = (el: HTMLElement, selector: string, key: string) =>
+		el.querySelector<HTMLElement>(`${selector}[data-key="${key}"]`)!.getAttribute('data-align');
+
+	it('follows the column, as the body cells and the filter row do', () => {
+		const { el } = mount({ features: { filterRow: { visible: true } } });
+		expect(cell(el, '.fg-head-cell', 'points')).toBe('right');
+		expect(cell(el, '.fg-body .fg-cell', 'points')).toBe('right');
+		expect(el.querySelector('.fg-filter-row [data-key="points"] input')!.getAttribute('data-align')).toBe('right');
+		expect(cell(el, '.fg-head-cell', 'name')).toBe('left');
+	});
+
+	it('moves with the body when the view changes the alignment', () => {
+		const { el, store } = mount();
+		act(() => store.updateColumn('points', { align: Align.Left }));
+		expect(cell(el, '.fg-head-cell', 'points')).toBe('left');
+		expect(cell(el, '.fg-body .fg-cell', 'points')).toBe('left');
+		act(() => store.updateColumn('name', { align: Align.Center }));
+		expect(cell(el, '.fg-head-cell', 'name')).toBe('center');
 	});
 });
 

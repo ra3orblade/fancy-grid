@@ -162,6 +162,8 @@ export const FancyGrid = createFancyGrid({
 
 A layout left out is not offered in the view settings, and a stored view of one opens as a grid.
 
+The grid entry has its own stylesheet, `@react-fancy-grid/core/grid.css`: `runtime.css` without the board, gallery, chart, graph, calendar and timeline rules, 31 KB minified against 45 KB. Import it in place of `runtime.css`. It is generated at build time from the classes the grid entry's source uses, so it cannot fall behind `runtime.css`. If you add layouts back with `createFancyGrid`, import `runtime.css` instead.
+
 ## Documentation
 
 - [Quickstart](docs/quickstart.md): properties, views and layouts, data sources, features, lifecycle.

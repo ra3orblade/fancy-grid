@@ -1007,6 +1007,29 @@
 
 .fg-head-cell:hover .fg-head-menu,
 .fg-head-cell:focus-within .fg-head-menu,
+/*
+ * A header follows its column's alignment (data-align, as on the body cells). Right-aligned: the
+ * name ends at the right edge with the sort arrow before it, and the menu caret moves to the left
+ * so it does not push the name off the edge. Centred: the caret overlays the right edge.
+ */
+	.fg-head-cell[data-align="right"] {
+	justify-content: flex-end;
+}
+.fg-head-cell[data-align="right"] .fg-head-sort {
+	order: -1;
+}
+.fg-head-cell[data-align="right"] .fg-head-menu {
+	order: -2;
+	margin-right: auto;
+	margin-left: 0;
+}
+.fg-head-cell[data-align="center"] {
+	justify-content: center;
+}
+.fg-head-cell[data-align="center"] .fg-head-menu {
+	position: absolute;
+	right: 4px;
+}
 .fg-head-cell:focus-visible .fg-head-menu {
 	opacity: 1;
 }

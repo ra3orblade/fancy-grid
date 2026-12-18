@@ -3,7 +3,7 @@
  */
 
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
-import { type ColumnLayout, defaultWidth, flexWeight } from '../engine/columns';
+import { type ColumnLayout, columnAlign, defaultWidth, flexWeight } from '../engine/columns';
 import { GridIcon, GridMenu, SortDirection } from '../types/enums';
 import { useDrag } from './drag';
 import { PinnedCells, type VisibleColumns } from './grid-view';
@@ -93,6 +93,7 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 			className="fg-cell fg-head-cell"
 			style={style}
 			data-key={column.key}
+			data-align={columnAlign(column.view, column.property)}
 			data-frozen={column.frozen || undefined}
 			data-frozen-last={lastFrozen || undefined}
 			data-dragging={item.dragging || undefined}

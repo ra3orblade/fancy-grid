@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { aggregatesFor, formatAggregate } from '../engine/aggregate';
 import { bucketLabel } from '../engine/buckets';
-import type { ColumnLayout } from '../engine/columns';
+import { type ColumnLayout, columnAlign } from '../engine/columns';
 import { EMPTY_GROUP, groupSpecOf } from '../engine/group';
 import type { Line, RecordLine } from '../engine/lines';
 import { rangeBounds } from '../engine/navigation';
@@ -29,7 +29,6 @@ import type { GridMetrics } from '../types/chrome';
 import type { CellAddress } from '../types/context';
 import {
 	AggregateKind,
-	Align,
 	DateBucket,
 	EditorKind,
 	GridIcon,
@@ -199,8 +198,7 @@ function Cell<TRecord>({
 	const editable = store.canEdit(line.record, column.key);
 	const editor = editing ? renderCellEditor(store, line.record, property, value, editing.initialText) : null;
 	const content = editor ?? renderCellDisplay(value, line.record, property, store.ctx);
-	const align =
-		column.view.align ?? property.align ?? (property.kind === PropertyKind.Number ? Align.Right : Align.Left);
+	const align = columnAlign(column.view, property);
 	const extra = property.cell?.className;
 	const style: CSSProperties = { width: column.width };
 	if (column.frozen) style.left = gutter + column.left;
