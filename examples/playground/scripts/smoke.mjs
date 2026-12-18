@@ -857,11 +857,18 @@ for (const [example, settle] of [
 	const page = await open('tasks');
 	page.on('dialog', (d) => d.accept());
 	const names = () => page.$$eval('.fg-head-cell .fg-head-name', (l) => l.map((e) => e.textContent));
-	const row = (label) =>
-		page.evaluate(
+	// Wait for the row itself: a menu that is closing still has rows.
+	const row = async (label) => {
+		await page.waitForFunction(
+			(l) => [...document.querySelectorAll('.fm-row')].some((r) => r.textContent.trim().startsWith(l)),
+			{},
+			label
+		);
+		return page.evaluate(
 			(l) => [...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim().startsWith(l)).click(),
 			label
 		);
+	};
 	const columnMenu = async (name) => {
 		const key = await page.$$eval(
 			'.fg-head-cell',
@@ -869,7 +876,10 @@ for (const [example, settle] of [
 			name
 		);
 		await page.click(`.fg-head-cell[data-key="${key}"]`, { button: 'right' });
-		await page.waitForSelector('.fm-row');
+		// The column menu, not one still closing.
+		await page.waitForFunction(() =>
+			[...document.querySelectorAll('.fm-row')].some((r) => r.textContent.trim().startsWith('Type'))
+		);
 	};
 	await columnMenu('Status');
 	await row('Insert right');
@@ -888,7 +898,6 @@ for (const [example, settle] of [
 		'TypeNumber'
 	);
 	await row('Type');
-	await page.waitForSelector('.fm-row');
 	await row('Checkbox');
 	await sleep(250);
 	await columnMenu('Budget');
