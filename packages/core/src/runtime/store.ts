@@ -37,7 +37,7 @@ import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatc
 import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { cellMenuOf, editorKindOf } from './cells/util';
 import { type ResolvedFeatures, resolveFeatures } from './features';
-import { type SourceAdapter, createAdapter } from './source';
+import { type SourceAdapter, createAdapter, sourceShape } from './source';
 
 export interface Bucket<TRecord = any> {
 	records: TRecord[];
@@ -104,6 +104,7 @@ export class GridStore<TRecord = any> {
 	private rawGroups: GroupInfo[] | null = null;
 	private abort: AbortController | null = null;
 	private unsubscribeSource: (() => void) | null = null;
+	private mounted = false;
 	private scrollHandler: ((cell: CellAddress) => void) | null = null;
 	private lastSelected: string | null = null;
 	private root: HTMLElement | null = null;
@@ -151,8 +152,10 @@ export class GridStore<TRecord = any> {
 	mount(): () => void {
 		this.loadStoredViews();
 		this.reload();
+		this.mounted = true;
 		this.unsubscribeSource = this.adapter.subscribe?.((e) => this.onSourceEvent(e)) ?? null;
 		return () => {
+			this.mounted = false;
 			this.abort?.abort();
 			this.unsubscribeSource?.();
 			this.unsubscribeSource = null;
@@ -226,8 +229,13 @@ export class GridStore<TRecord = any> {
 			reload = true;
 		}
 		if (config.source !== prev.source) {
-			if (config.source.kind !== prev.source.kind) {
+			// A new kind, or a method added or taken away: the adapter is built for one shape.
+			if (sourceShape(config.source) !== sourceShape(prev.source)) {
 				this.adapter = this.makeAdapter();
+				if (this.mounted) {
+					this.unsubscribeSource?.();
+					this.unsubscribeSource = this.adapter.subscribe?.((e) => this.onSourceEvent(e)) ?? null;
+				}
 				reload = true;
 			} else if (this.adapter.adopt?.(config.source)) reload = true;
 		}
@@ -454,9 +462,14 @@ export class GridStore<TRecord = any> {
 		return view.kind === ViewKind.Chart || view.kind === ViewKind.Graph;
 	}
 
-	/** True while some records of the view are not loaded yet (remote sources). */
+	/** True while some records of the view are not loaded yet (remote and paged store sources). */
 	get hasMore(): boolean {
 		return Object.values(this.state.buckets).some((b) => b.hasMore);
+	}
+
+	/** The source hands records over in pages, so the layouts ask for more as they scroll. */
+	get paged(): boolean {
+		return !this.adapter.sync || !!this.adapter.more;
 	}
 
 	private queryChanged(a: ViewState, b: ViewState): boolean {
@@ -662,7 +675,7 @@ export class GridStore<TRecord = any> {
 			sorts: this.features.sorting.enabled ? view.sorts : [],
 			search: this.features.search.enabled ? this.state.search : '',
 			groupBy: grouped ? view.groupBy!.key : undefined,
-			manualOrder: view.manualOrder,
+			manualOrder: this.adapter.ownsOrder ? undefined : view.manualOrder,
 			offset: 0,
 			limit: this.adapter.pageSize,
 		};
@@ -697,6 +710,8 @@ export class GridStore<TRecord = any> {
 
 		if (adapter.sync) {
 			try {
+				const status = adapter.status?.() ?? {};
+				const hasMore = !!status.hasMore && !!adapter.more;
 				const buckets: Record<string, Bucket<TRecord>> = {};
 				let groups: GroupInfo[] | null = null;
 				if (query.groupBy) {
@@ -707,14 +722,22 @@ export class GridStore<TRecord = any> {
 							records: TRecord[];
 							total?: number;
 						};
-						buckets[g.id] = { records: res.records, total: res.total, hasMore: false, loading: false };
+						buckets[g.id] = { records: res.records, total: res.total, hasMore, loading: false };
 					}
 				} else {
 					this.rawGroups = null;
 					const res = adapter.query(query, controller.signal) as { records: TRecord[]; total?: number };
-					buckets[UNGROUPED] = { records: res.records, total: res.total, hasMore: false, loading: false };
+					buckets[UNGROUPED] = { records: res.records, total: res.total, hasMore, loading: false };
 				}
-				this.set({ buckets, groups, loading: false, error: null, ...this.pruned(buckets) });
+				// A store that is fetching keeps what it has on screen; "Loading" only while there is nothing to draw.
+				const empty = Object.values(buckets).every((b) => !b.records.length);
+				this.set({
+					buckets,
+					groups,
+					loading: !!status.loading && empty,
+					error: status.error ?? null,
+					...this.pruned(buckets),
+				});
 			} catch (error) {
 				this.set({ loading: false, error });
 				this.reportError(error);
@@ -783,7 +806,11 @@ export class GridStore<TRecord = any> {
 
 	loadMore = (groupId: string = UNGROUPED): void => {
 		const { adapter } = this;
-		if (adapter.sync) return;
+		if (adapter.sync) {
+			const status = adapter.status?.();
+			if (status?.hasMore && !status.loading) adapter.more?.();
+			return;
+		}
 		const bucket = this.state.buckets[groupId];
 		if (bucket && (!bucket.hasMore || bucket.loading)) return;
 		const signal = this.abort?.signal ?? new AbortController().signal;
@@ -924,6 +951,8 @@ export class GridStore<TRecord = any> {
 			this.track(AnalyticsEventKind.CellEdit, { count: patches.length });
 			if (this.adapter.sync) {
 				this.reload();
+				// A store source may answer later; its adapter drops the pending edit by itself.
+				void Promise.resolve(result).catch((error) => this.reportError(error));
 				return;
 			}
 			this.set({ buckets: this.replaceRecords(new Map(patches.map((p) => [p.id, p.next]))) });
@@ -952,7 +981,7 @@ export class GridStore<TRecord = any> {
 			const id = this.adapter.getId(record);
 			if (this.adapter.sync) {
 				// Keep the row where the user put it when the view has a manual order.
-				if (view.manualOrder && !view.sorts.length) {
+				if (!this.adapter.ownsOrder && view.manualOrder && !view.sorts.length) {
 					const before =
 						position.placement === InsertPlacement.Before
 							? (position.anchorId ?? null)
@@ -1044,7 +1073,8 @@ export class GridStore<TRecord = any> {
 				...new Set([...(view.manualOrder ?? []), ...recordLines(this.lines).map((l) => l.recordId)]),
 			];
 			const displayed = recordLines(this.lines).map((l) => l.recordId);
-			const base = view.manualOrder?.length ? current : displayed;
+			const ownsOrder = !!this.adapter.ownsOrder;
+			const base = !ownsOrder && view.manualOrder?.length ? current : displayed;
 			let before = beforeId;
 			if (afterId !== undefined) {
 				const rest = base.filter((id) => !ids.includes(id));
@@ -1062,6 +1092,17 @@ export class GridStore<TRecord = any> {
 					})
 					.map((id) => ({ id, changes: { [groupProperty.key]: groupValue(groupId, groupProperty) } }));
 				if (changes.length) this.updateRecords(changes);
+			}
+			if (ownsOrder) {
+				// The store keeps the order: hand the move over and draw what it answers.
+				try {
+					const result = this.adapter.reorder!(ids, before, groupId);
+					this.reload();
+					await result;
+				} catch (error) {
+					this.reportError(error);
+				}
+				return;
 			}
 			this.updateView({ manualOrder });
 			if (!this.adapter.sync) {

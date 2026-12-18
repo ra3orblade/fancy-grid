@@ -113,3 +113,17 @@ export function makeTasks(count: number, seed = 7): Task[] {
 	}
 	return list;
 }
+
+/** Where a new task goes in a list, for the examples whose store or server keeps the order. */
+export function placeTask(list: Task[], task: Task, at: { placement: string; anchorId?: string }): Task[] {
+	const anchor = at.anchorId ? list.findIndex((t) => t.id === at.anchorId) : -1;
+	const index =
+		at.placement === 'start'
+			? 0
+			: anchor === -1 || at.placement === 'end'
+				? list.length
+				: at.placement === 'before'
+					? anchor
+					: anchor + 1;
+	return [...list.slice(0, index), task, ...list.slice(index)];
+}

@@ -477,7 +477,7 @@ export function GridView<TRecord = any>() {
 	// ── Infinite loading (remote sources) ───────────────────────────────
 	const lastItem = items[items.length - 1];
 	useEffect(() => {
-		if (store.adapter.sync || !lastItem) return;
+		if (!store.paged || !lastItem) return;
 		if (!state.groups) {
 			if (lastItem.index >= lines.length - 10) store.loadMore();
 			return;

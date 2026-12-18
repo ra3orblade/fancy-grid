@@ -79,6 +79,8 @@ export enum CardSize {
 export enum SourceKind {
 	Memory = 'memory',
 	Remote = 'remote',
+	/** Records live in the host's own store (MobX, TanStack Query, Redux…). */
+	Store = 'store',
 	Custom = 'custom',
 }
 

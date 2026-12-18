@@ -100,7 +100,7 @@ The grid fills its container, so give it a height. No Tailwind or other CSS setu
 - **Spreadsheet behaviour**: cell keyboard navigation, range selection, copy / cut / paste as TSV, row selection.
 - **Drag and drop** (dnd-kit): reorder rows and cards, move them between groups, reorder columns and view tabs.
 - **Aggregates** in the grid footer: count, sum, average, median, min, max, range, percentages.
-- **Data sources**: an in-memory array, or a remote source with paging, server-side filter / sort / group / aggregate and live updates.
+- **Data sources**: an in-memory array, your own store (MobX, TanStack Query, Zustand, Redux: anything with a snapshot and a subscribe), or a remote source with paging, server-side filter / sort / group / aggregate and live updates.
 - **Accessible**: ARIA grid semantics with the active cell announced; charts carry a table of their numbers.
 - **Themable**: light and dark, every colour and size a CSS custom property.
 
@@ -149,7 +149,7 @@ The graph view and its worker are loaded on demand, so `pixi.js` and `d3` stay o
 | Path | Contents |
 | --- | --- |
 | `packages/core` | `@react-fancy-grid/core` |
-| `examples/playground` | The demo: an in-memory task database, a 100k-row remote source and a customised grid |
+| `examples/playground` | The demo: an in-memory task database, a 100k-row remote source, a MobX store, a TanStack Query cache and a customised grid |
 | `docs` | Guides |
 
 ## Development

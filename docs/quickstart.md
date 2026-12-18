@@ -226,6 +226,75 @@ source: {
 
 Only `query` and `getId` are required. A missing method removes the matching UI: no `create` means no add row and no New button; no `groups` means no Group control. Edits are applied optimistically and rolled back if the promise rejects, with the error passed to `lifecycle.onError`.
 
+**Store** is for records that already live in your state library. It is the contract `useSyncExternalStore` uses, so it has no opinion about which one: MobX, TanStack Query, Zustand, Redux, a signal.
+
+```ts
+source: {
+	kind: SourceKind.Store,
+	getId: (t) => t.id,
+	getSnapshot: () => store.tasks, // the records right now
+	subscribe: (onChange) => store.listen(onChange), // returns an unsubscribe function
+	getStatus: () => ({ loading: store.loading, error: store.error, hasMore: store.hasMore }),
+	loadMore: () => store.fetchNextPage(),
+	update: (patches) => store.patch(patches), // [{ id, changes, next }]
+	create: (init, at) => store.add(init, at), // returns the new record
+	remove: (ids) => store.remove(ids),
+	reorder: (ids, beforeId, groupId) => store.move(ids, beforeId), // beforeId null: to the end
+}
+```
+
+The grid filters, sorts, groups and aggregates the snapshot in the browser and never changes it: loading, updates, removal and reordering all go through your store, and the grid redraws when the store says it changed. Things to know:
+
+- Only `getId`, `getSnapshot` and `subscribe` are required. As with the remote source, a missing method removes the matching UI, and a config that adds or drops a method later takes effect at once.
+- A changed record must be a new object (rows are compared by identity). A store that mutates in place should hand out copies, for example MobX `toJS`.
+- Writes may return a promise. Until it settles the grid draws the result over the snapshot, so the store can update optimistically, on success, or by refetching before it resolves. A rejection drops the pending change and reaches `lifecycle.onError`.
+
+`loadMore` is called once, when the end of the loaded records comes into view and `getStatus().hasMore` is true, and not again until the store reports a change. Paging covers the whole list, even in a grouped view or on a board. While `loading` is true the grid keeps showing the records it has; it shows its loading state only when there are none yet.
+
+With `reorder`, the order of the snapshot is the row order and it is the same in every view. Without it, dragging rows still works and each view keeps its own manual order, as with the memory source.
+
+MobX: turn any observable expression into `getSnapshot` + `subscribe` with a `reaction`.
+
+```ts
+function observe<T>(read: () => T[]) {
+	let snapshot = read();
+	return {
+		getSnapshot: () => snapshot,
+		subscribe: (onChange: () => void) =>
+			reaction(read, (next) => { snapshot = next; onChange(); }, { fireImmediately: true }),
+	};
+}
+
+source: {
+	kind: SourceKind.Store,
+	getId: (t) => t.id,
+	...observe(() => taskStore.tasks.slice()),
+	update: (patches) => patches.forEach((p) => taskStore.patch(p.id, p.changes)),
+	remove: (ids) => taskStore.remove(ids),
+}
+```
+
+TanStack Query: read the cache through a `QueryObserver` (from `@tanstack/query-core`, or re-exported by `@tanstack/react-query`) on your app's `QueryClient`.
+
+```ts
+const tasks = new QueryObserver<Task[]>(queryClient, { queryKey: ['tasks'], queryFn: api.listTasks });
+const NONE: Task[] = [];
+
+source: {
+	kind: SourceKind.Store,
+	getId: (t) => t.id,
+	getSnapshot: () => tasks.getCurrentResult().data ?? NONE,
+	subscribe: (onChange) => tasks.subscribe(onChange),
+	getStatus: () => ({ loading: tasks.getCurrentResult().isPending, error: tasks.getCurrentResult().error }),
+	update: async (patches) => {
+		await api.patchTasks(patches);
+		await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+	},
+}
+```
+
+Both are complete examples in the playground (`mobx.config.tsx`, `query.config.tsx`). When the server should run the query instead (large tables), keep the remote source and call `queryClient.fetchQuery({ queryKey: ['tasks', query], queryFn })` from its `query` method to get caching and deduplication.
+
 The pure functions the memory source uses are exported from `@react-fancy-grid/core/engine` (`runQuery`, `runGroups`, `aggregate`, `matchFilter`, …), which is handy for a mock server or a Node backend.
 
 ## Features

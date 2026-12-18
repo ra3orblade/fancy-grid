@@ -335,7 +335,7 @@ export function useLoadMore<TRecord>(
 	useEffect(() => {
 		const current = shown.current;
 		const tail = current[current.length - 1];
-		if (store.adapter.sync || !tail) return;
+		if (!store.paged || !tail) return;
 		if (!grouped) {
 			if (lines.indexOf(tail) >= lines.length - 10) store.loadMore();
 			return;

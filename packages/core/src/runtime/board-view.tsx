@@ -83,7 +83,7 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 	// Remote sources: page in more of this group as its end nears.
 	const lastIndex = items[items.length - 1]?.index ?? -1;
 	useEffect(() => {
-		if (store.adapter.sync || p.collapsed) return;
+		if (!store.paged || p.collapsed) return;
 		if (lastIndex >= cards.length - 5) store.loadMore(group.id);
 	}, [store, group.id, lastIndex, cards.length, p.collapsed]);
 

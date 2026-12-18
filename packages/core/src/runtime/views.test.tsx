@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { tasks } from '../engine/fixtures';
 import { byText, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
-import { CardSize, ChartKind, DateBucket, GridMenu, RowOpenTrigger, ViewKind } from '../types/enums';
+import { CardSize, ChartKind, DateBucket, GridMenu, RowOpenTrigger, SourceKind, ViewKind } from '../types/enums';
 import type { ChartState, ViewInit } from '../types/view';
 import type { ChartData } from '../types/viz';
 import { BoardView } from './board-view';
@@ -264,6 +265,22 @@ describe('BoardView', () => {
 		await act(async () => {});
 		expect(store.getRecord('a')!.status).toBe('done');
 		expect(titles(el.querySelectorAll('.fg-board-column')[2]!)).toEqual(['Fix login', 'Write docs', 'Item 9']);
+	});
+
+	it('keeps its cards while a store source fetches more', () => {
+		const { el } = mount(board, <BoardView />, {
+			source: {
+				kind: SourceKind.Store,
+				getId: (t) => t.id,
+				getSnapshot: () => tasks,
+				subscribe: () => () => {},
+				getStatus: () => ({ loading: true, hasMore: true }),
+				loadMore: () => {},
+			},
+		});
+		expect(el.querySelectorAll('.fg-board-column').length).toBe(4);
+		expect(titles(el.querySelectorAll('.fg-board-column')[0]!)).toEqual(['Design grid', 'Item 10']);
+		expect(el.querySelector('.fg-loading')).toBeNull();
 	});
 
 	it('asks for a property when the view is not grouped, and explains when none can be', () => {

@@ -440,6 +440,48 @@ const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textCo
 	await page.close();
 }
 
+// ── Store sources: MobX and TanStack Query ──────────────────────────────
+for (const [example, settle] of [
+	['mobx', 100],
+	['query', 1200],
+]) {
+	const page = await open(example);
+	expect(`${example}: reads the store's records`, await rowCount(page), 301);
+
+	await page.click(cell(1, 'points'));
+	await page.keyboard.type('77');
+	await page.keyboard.press('Enter');
+	await sleep(60);
+	expect(`${example}: an edit shows at once`, await text(page, cell(1, 'points')), '77');
+	await sleep(settle);
+	expect(`${example}: and stays once the store has it`, await text(page, cell(1, 'points')), '77');
+
+	// A row drag goes through the store's `reorder`; the store's order is the row order.
+	const names = () => Promise.all([1, 2, 3].map((i) => text(page, cell(i, 'name'))));
+	const order = await names();
+	await page.hover(cell(1, 'name'));
+	const from = await (await page.$('.fg-body .fg-row[data-index="1"] .fg-handle')).boundingBox();
+	const to = await (await page.$('.fg-body .fg-row[data-index="3"]')).boundingBox();
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 12, from.y + 14, { steps: 3 });
+	await page.mouse.move(from.x + 12, to.y + to.height * 0.8, { steps: 8 });
+	await sleep(150);
+	await page.mouse.up();
+	await sleep(100);
+	expect(`${example}: a dragged row moves at once`, await names(), [order[1], order[2], order[0]]);
+	await sleep(settle);
+	expect(`${example}: and keeps its place in the store's order`, await names(), [order[1], order[2], order[0]]);
+
+	// The add row goes through the store's `create`.
+	await page.$eval('.fg-scroller', (el) => el.scrollTo(0, el.scrollHeight));
+	await sleep(200);
+	await page.click('.fg-add-button');
+	await sleep(settle + 200);
+	expect(`${example}: a new record comes back from the store`, await rowCount(page), 302);
+	await page.close();
+}
+
 await browser.close();
 console.log(`\n${checks - failures.length}/${checks} checks passed`);
 if (failures.length) {
