@@ -11,5 +11,15 @@
 			"export": "FancyGrid",
 			"maxKB": 366
 		}
+	],
+	"styles": [
+		{
+			"file": "dist/runtime/runtime.css",
+			"maxKB": 48
+		},
+		{
+			"file": "dist/grid.css",
+			"maxKB": 33
+		}
 	]
 }

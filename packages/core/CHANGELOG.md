@@ -3,6 +3,11 @@
 All notable changes to `@react-fancy-grid/core` are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## 0.2.1
+
+- Header cells follow their column's alignment. They carry `data-align` like the body cells and the filter-row input, all read through one rule (`columnAlign`: the view's choice, then the property's, then right for numbers). A right-aligned header ends at the right edge with the sort arrow before the name and the column-menu caret moved to the left. (SW-13)
+- `@react-fancy-grid/core/grid.css`: the grid entry's stylesheet, `runtime.css` without the other layouts' rules (31 KB minified against 45 KB). Generated at build time from the classes the grid entry's source uses. CI checks both stylesheets' sizes next to the JS entries. (SW-14)
+
 ## 0.2.0
 
 - `SourceKind.Store`: records owned by the host's state library (MobX, TanStack Query, Zustand, Redux…) through `getSnapshot` + `subscribe`. Loading state, paging, updates, creation, removal and reordering are handed to the store; pending writes are drawn over the snapshot until their promise settles.

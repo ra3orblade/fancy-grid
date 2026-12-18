@@ -24,8 +24,8 @@ What Swarm's grids need, and fancy-grid already has: read-only memory/store sour
 | SW-10 | Static table preset for small read-only tables, with selectable text | SW-1, SW-2 | done |
 | SW-11 | Store source under polling: replaced snapshots keep scroll, focus, menus and unchanged rows | | done |
 | SW-12 | Bundle weight: a grid-only import for bundlers without code splitting | | done |
-| SW-13 | Header cells follow the column's alignment | | todo |
-| SW-14 | A stylesheet for the grid-only entry | SW-12 | todo |
+| SW-13 | Header cells follow the column's alignment | | done |
+| SW-14 | A stylesheet for the grid-only entry | SW-12 | done |
 
 ### SW-1 Auto height
 
@@ -138,6 +138,8 @@ Found while moving Swarm's 25 grids onto 0.2.0 (M11.16). A property with `align:
 
 - Split `runtime.css` by layout, the way the JS entries are: `@react-fancy-grid/core/grid.css` (tokens, root, toolbar, menus, grid and list layouts) and one file per other layout, with `runtime.css` still importing all of them.
 - Add the grid stylesheet to the CI size check next to the JS entries.
+
+Done in 0.2.1 as a generated file rather than a hand split: `grid.css` is `runtime.css` minus every rule that names a class only the left-out layouts use (`packages/core/src/css/grid-css.ts`), so the two cannot drift. `runtime.css` stays one source file.
 
 ## Brainstorm adoption
 
