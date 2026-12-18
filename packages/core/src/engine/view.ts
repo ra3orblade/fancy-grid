@@ -17,7 +17,7 @@ import {
 import type { PropertySpec } from '../types/property';
 import type { ChartState, FilterGroup, FilterNode, GraphState, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from './chart';
-import { DEFAULT_COLUMN_WIDTHS, defaultWidth } from './columns';
+import { DEFAULT_COLUMN_WIDTHS, defaultWidth, isOffered } from './columns';
 import { emptyFilter, isFilterGroup } from './filter';
 import { defaultLinkKeys, graphColorProperties, graphLinkProperties } from './graph';
 
@@ -45,12 +45,17 @@ function pruneFilter(group: FilterGroup, keys: Set<string>): FilterGroup {
 	return { ...group, rules };
 }
 
+/** A new column's width in a view: none for a flex column, which shares the leftover width. */
+function startWidth(property: PropertySpec, widths: ColumnWidthMetrics): number | undefined {
+	return property.width?.flex ? undefined : defaultWidth(property, widths);
+}
+
 export function normalizeProperties(
 	listed: Array<Partial<ViewProperty> & { key: string }> | undefined,
 	properties: PropertySpec[],
 	widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS
 ): ViewProperty[] {
-	const usable = properties.filter((p) => !p.hidden);
+	const usable = properties.filter(isOffered);
 	const byKey = new Map(usable.map((p) => [p.key, p]));
 	const out: ViewProperty[] = [];
 	const seen = new Set<string>();
@@ -63,7 +68,7 @@ export function normalizeProperties(
 			...item,
 			key: item.key,
 			visible: property.primary ? true : (item.visible ?? true),
-			width: item.width ?? defaultWidth(property, widths),
+			width: item.width ?? startWidth(property, widths),
 		});
 	}
 	// Properties the view does not know yet: appended, visible unless a list was given or defaultHidden.
@@ -72,7 +77,7 @@ export function normalizeProperties(
 		const entry: ViewProperty = {
 			key: property.key,
 			visible: property.primary ? true : !property.defaultHidden && !listed?.length,
-			width: defaultWidth(property, widths),
+			width: startWidth(property, widths),
 		};
 		if (property.primary) out.unshift(entry);
 		else out.push(entry);
@@ -85,7 +90,7 @@ const CARD_SIZES = Object.values(CardSize);
 
 /** Properties that can supply a card's cover image: files and links. */
 export function coverProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
-	return properties.filter((p) => !p.hidden && (p.kind === PropertyKind.File || p.kind === PropertyKind.Url));
+	return properties.filter((p) => isOffered(p) && (p.kind === PropertyKind.File || p.kind === PropertyKind.Url));
 }
 
 const pick = <T>(list: T[], value: unknown, fallback: T): T => (list.includes(value as T) ? (value as T) : fallback);
@@ -123,7 +128,7 @@ export function normalizeGraph(init: Partial<GraphState> | undefined, properties
 }
 
 export function normalizeView(init: ViewInit, properties: PropertySpec[], options: NormalizeOptions = {}): ViewState {
-	const keys = new Set(properties.filter((p) => !p.hidden).map((p) => p.key));
+	const keys = new Set(properties.filter(isOffered).map((p) => p.key));
 	const frozenMax = options.frozenMax ?? Number.POSITIVE_INFINITY;
 	const groupBy = init.groupBy && keys.has(init.groupBy.key) ? init.groupBy : undefined;
 	return {

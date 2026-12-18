@@ -6,6 +6,7 @@ import { PropertyKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
 import type { GroupByState } from '../types/view';
+import { isOffered } from './columns';
 import { getValue, isEmptyValue, resolveOptions, toIdList, toTime } from './values';
 
 /** Id of the bucket holding records with no value. */
@@ -19,7 +20,7 @@ export const DEFAULT_GROUP_KINDS = [
 ];
 
 export function canGroupBy(property: PropertySpec, allowed: PropertyKind[] = DEFAULT_GROUP_KINDS): boolean {
-	if (property.group === false || property.hidden) return false;
+	if (property.group === false || !isOffered(property)) return false;
 	if (typeof property.group === 'object' && property.group.getGroupId) return true;
 	return allowed.includes(property.kind);
 }

@@ -26,7 +26,8 @@ import type { ChartData } from './viz';
 export interface ViewProperty {
 	key: string;
 	visible: boolean;
-	width: number;
+	/** Fixed width. Left out, a `width.flex` property shares the leftover width. */
+	width?: number;
 	align?: Align;
 	aggregate?: AggregateKind;
 }

@@ -495,6 +495,36 @@
 	z-index: var(--fg-z-frozen);
 }
 
+/* Pinned columns (property.pin): fixed to an edge, outside the column order. */
+.fg-pin-cell {
+	position: sticky;
+	z-index: var(--fg-z-frozen);
+	justify-content: center;
+	padding: 0;
+	border-right: 0;
+}
+
+.fg-tail {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	margin-left: auto;
+	background: var(--fg-row-bg, var(--fg-bg));
+}
+
+/* With end pins, the trailing column stays in view while the columns scroll. */
+.fg-tail[data-pinned],
+.fg-head-add[data-pinned] {
+	position: sticky;
+	right: 0;
+	z-index: var(--fg-z-frozen);
+	background: var(--fg-row-bg, var(--fg-bg));
+}
+
+.fg-tail .fg-pin-cell {
+	position: static;
+}
+
 .fg-gutter {
 	left: 0;
 	justify-content: flex-end;

@@ -141,6 +141,14 @@ export enum SortDirection {
 	Desc = 'desc',
 }
 
+/** A column fixed to an edge of the grid, outside the user's column order. */
+export enum Pin {
+	/** After the gutter, before every other column. */
+	Start = 'start',
+	/** In the trailing column, after every other column. */
+	End = 'end',
+}
+
 /** What a click on a column header does. */
 export enum HeaderClick {
 	/** Opens the column's menu. */

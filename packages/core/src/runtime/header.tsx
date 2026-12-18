@@ -9,7 +9,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { type ColumnLayout, defaultWidth } from '../engine/columns';
 import { GridIcon, GridMenu, SortDirection } from '../types/enums';
-import type { VisibleColumns } from './grid-view';
+import { PinnedCells, type VisibleColumns } from './grid-view';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph, PropertyIcon } from './icons';
 import type { GridStore } from './store';
@@ -131,8 +131,11 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 					onClick={(e) => e.stopPropagation()}
 					onDoubleClick={(e) => {
 						e.stopPropagation();
+						// A flex column goes back to sharing the leftover width.
 						store.updateColumn(column.key, {
-							width: defaultWidth(column.property, store.metrics.columnWidth),
+							width: column.property.width?.flex
+								? undefined
+								: defaultWidth(column.property, store.metrics.columnWidth),
 						});
 					}}
 				/>
@@ -143,12 +146,11 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 
 export interface HeaderRowProps<TRecord> {
 	columns: VisibleColumns<TRecord>;
-	gutter: number;
-	tail: number;
 	sticky: boolean;
 }
 
-export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowProps<TRecord>) {
+export function HeaderRow<TRecord>({ columns, sticky }: HeaderRowProps<TRecord>) {
+	const { gutter, lead, tail } = columns;
 	const store = useGridStore<TRecord>();
 	const state = useStoreState(store);
 	const { features } = store;
@@ -174,7 +176,7 @@ export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowP
 			key={column.key}
 			store={store}
 			column={column}
-			gutter={gutter}
+			gutter={lead}
 			lastFrozen={lastFrozen}
 			sortable={features.columnReorder && !column.property.primary}
 		/>
@@ -207,6 +209,7 @@ export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowP
 					) : null}
 				</div>
 			) : null}
+			<PinnedCells store={store} record={null} columns={columns.pinStart} offset={gutter} />
 			<DndContext
 				sensors={sensors}
 				collisionDetection={closestCenter}
@@ -219,11 +222,15 @@ export function HeaderRow<TRecord>({ columns, gutter, tail, sticky }: HeaderRowP
 					{columns.rest.map((c) => cell(c))}
 				</SortableContext>
 			</DndContext>
-			{tail ? (
+			{tail && !features.columnVisibility ? (
+				<div className="fg-tail" style={{ width: tail }} data-pinned="" />
+			) : null}
+			{tail && features.columnVisibility ? (
 				<button
 					type="button"
 					className="fg-head-add"
 					style={{ width: tail }}
+					data-pinned={columns.pinEnd.length ? '' : undefined}
 					aria-label={store.t('properties')}
 					onClick={(e) => store.openMenu(GridMenu.PropertyList, e.currentTarget)}
 				>

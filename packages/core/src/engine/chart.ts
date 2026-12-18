@@ -7,6 +7,7 @@ import { AggregateKind, ChartSort, DateBucket, PropertyKind } from '../types/enu
 import type { PropertySpec } from '../types/property';
 import type { ChartCategory, ChartData, ChartSeries } from '../types/viz';
 import { aggregate } from './aggregate';
+import { isOffered } from './columns';
 import { EMPTY_GROUP, groupIdsOf } from './group';
 import { getValue, resolveOptions, toTime } from './values';
 
@@ -37,13 +38,14 @@ const CATEGORY_KINDS = [
 /** Properties whose values can be a chart's categories or series. */
 export function chartCategoryProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
 	return properties.filter(
-		(p) => !p.hidden && (CATEGORY_KINDS.includes(p.kind) || (typeof p.group === 'object' && !!p.group.getGroupId))
+		(p) =>
+			isOffered(p) && (CATEGORY_KINDS.includes(p.kind) || (typeof p.group === 'object' && !!p.group.getGroupId))
 	);
 }
 
 /** Properties a chart can aggregate. */
 export function chartValueProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
-	return properties.filter((p) => !p.hidden && p.kind === PropertyKind.Number);
+	return properties.filter((p) => isOffered(p) && p.kind === PropertyKind.Number);
 }
 
 /** Start (local time) of the span `time` falls into. */

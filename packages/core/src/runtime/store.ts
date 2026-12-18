@@ -291,9 +291,27 @@ export class GridStore<TRecord = any> {
 			props: ViewProperty[],
 			map: Map<string, PropertySpec<TRecord>>,
 			frozen: number,
-			widths: ColumnWidthMetrics
-		): ColumnsLayout<TRecord> => layoutColumns(props, map, frozen, widths)
+			widths: ColumnWidthMetrics,
+			tail: number,
+			space: number | undefined
+		): ColumnsLayout<TRecord> => layoutColumns(props, map, frozen, { widths, tail, space })
 	);
+
+	/** Width the grid view has for its pinned and data columns; flex columns share what is left. */
+	private space: number | undefined;
+
+	/** Called by the grid view as its viewport resizes. Redraws only when a column flexes. */
+	setSpace = (space: number): void => {
+		if (space === this.space) return;
+		this.space = space;
+		if (this.layout.flexible) this.set({});
+	};
+
+	/** Leading column with the drag handle and row checkbox; 0 when neither is on. */
+	get gutterWidth(): number {
+		const { rowSelection, rowReorder } = this.features;
+		return (rowSelection.enabled && rowSelection.checkboxColumn) || rowReorder ? this.metrics.gutterWidth : 0;
+	}
 
 	get layout(): ColumnsLayout<TRecord> {
 		const view = this.view;
@@ -301,7 +319,9 @@ export class GridStore<TRecord = any> {
 			view.properties,
 			this.propMap,
 			this.features.frozen.enabled ? view.frozenCount : 0,
-			this.metrics.columnWidth
+			this.metrics.columnWidth,
+			this.features.columnVisibility ? this.metrics.tailWidth : 0,
+			this.space
 		);
 	}
 

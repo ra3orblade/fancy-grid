@@ -6,7 +6,7 @@
 import type { IconParam } from '@react-fancy-menus/core/types';
 import type { ReactNode } from 'react';
 import type { GridCtx } from './context';
-import type { AggregateKind, Align, EditorKind, FilterCondition, PropertyKind } from './enums';
+import type { AggregateKind, Align, EditorKind, FilterCondition, Pin, PropertyKind } from './enums';
 
 /** Handed to a custom cell editor. */
 export interface CellEditorProps<TRecord = any, TValue = any> {
@@ -38,6 +38,12 @@ export interface PropertyWidth {
 	default?: number;
 	min?: number;
 	max?: number;
+	/**
+	 * Grow into the width the fixed columns leave, sharing it by this weight
+	 * with the other flex columns; never below `min`. Resizing the column by
+	 * hand gives it a fixed width in the view; resetting it makes it flex again.
+	 */
+	flex?: number;
 }
 
 export interface PropertyBase<TRecord = any, TValue = any> {
@@ -55,6 +61,13 @@ export interface PropertyBase<TRecord = any, TValue = any> {
 	hidden?: boolean;
 	/** Hidden in views that do not list it. */
 	defaultHidden?: boolean;
+	/**
+	 * Fix the column to an edge (a status dot, a row-actions button). It sits
+	 * outside the column order, has no header label or menu, cannot be hidden,
+	 * moved or resized, is not offered to filter, sort, group or search, and
+	 * is left out of copy and paste. Its width is `width.default`.
+	 */
+	pin?: Pin;
 	width?: PropertyWidth;
 	align?: Align;
 	cell?: CellOverride<TRecord, TValue>;

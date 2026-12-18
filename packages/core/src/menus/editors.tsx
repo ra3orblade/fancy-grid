@@ -7,6 +7,7 @@
 import { Horizontal, type MenuCtx, Vertical } from '@react-fancy-menus/core';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from '../engine/chart';
+import { isOffered } from '../engine/columns';
 import { conditionNeedsValue, conditionsFor, flattenRules, isFilterGroup } from '../engine/filter';
 import { graphColorProperties, graphLinkProperties } from '../engine/graph';
 import { resolveOptions, toIdList, toTime } from '../engine/values';
@@ -514,7 +515,7 @@ function RuleEditor({
 	onChange: (next: FilterRule) => void;
 	onRemove?: () => void;
 }) {
-	const properties = grid.properties.filter((p) => !p.hidden && filterableConditions(p).length);
+	const properties = grid.properties.filter((p) => isOffered(p) && filterableConditions(p).length);
 	const property = grid.getProperty(rule.key);
 	if (!property) return null;
 	const conditions = filterableConditions(property);
@@ -567,7 +568,7 @@ function RuleEditor({
 }
 
 function newRule(grid: GridMenuData['grid']): FilterRule | null {
-	const property = grid.properties.find((p) => !p.hidden && filterableConditions(p).length);
+	const property = grid.properties.find((p) => isOffered(p) && filterableConditions(p).length);
 	return property ? { id: uid('rule'), key: property.key, condition: filterableConditions(property)[0]! } : null;
 }
 
@@ -753,7 +754,7 @@ function SortBody({ data }: { data: GridMenuData }) {
 	const store = useMenuGrid(data.grid);
 	const grid = data.grid;
 	const sorts = grid.view.sorts;
-	const sortable = grid.properties.filter((p) => !p.hidden && p.sort !== false);
+	const sortable = grid.properties.filter((p) => isOffered(p) && p.sort !== false);
 	const unused = sortable.filter((p) => !sorts.some((s) => s.key === p.key));
 	const setRule = (next: SortRule) => grid.setSorts(sorts.map((s) => (s.id === next.id ? next : s)));
 	const canAdd = unused.length > 0 && (store.features.sorting.multi || sorts.length === 0);

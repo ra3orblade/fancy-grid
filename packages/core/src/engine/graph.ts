@@ -8,18 +8,19 @@
 import { GraphNodeKind, PropertyKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GraphData, GraphEdge, GraphLegendItem, GraphNode } from '../types/viz';
+import { isOffered } from './columns';
 import { getValue, resolveOptions, toIdList } from './values';
 
 const LINK_KINDS = [PropertyKind.Reference, PropertyKind.Select, PropertyKind.MultiSelect];
 
 /** Properties whose values can link records. */
 export function graphLinkProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
-	return properties.filter((p) => !p.hidden && LINK_KINDS.includes(p.kind));
+	return properties.filter((p) => isOffered(p) && LINK_KINDS.includes(p.kind));
 }
 
 /** Properties that can colour the nodes. */
 export function graphColorProperties<TRecord = any>(properties: PropertySpec<TRecord>[]): PropertySpec<TRecord>[] {
-	return properties.filter((p) => !p.hidden && p.kind === PropertyKind.Select);
+	return properties.filter((p) => isOffered(p) && p.kind === PropertyKind.Select);
 }
 
 /** Link properties a new graph starts with: references, or every option property when there are none. */

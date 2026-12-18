@@ -6,6 +6,7 @@ import {
 	GridIcon,
 	GridMenu,
 	HeaderClick,
+	Pin,
 	PropertyKind,
 	RowHeight,
 	RowOpenTrigger,
@@ -303,5 +304,102 @@ describe('HeaderClick.Sort', () => {
 		expect(plain.store.view.sorts).toEqual([]);
 		expect(plain.openMenu.mock.calls[0]![0]).toBe(GridMenu.PropertyEdit);
 		expect(head(plain.el, 'points').querySelector('.fg-head-menu')).toBeNull();
+	});
+});
+
+describe('flex columns', () => {
+	const flexName = properties.map((p) => (p.key === 'name' ? { ...p, width: { flex: 1 } } : p));
+	const headWidth = (el: HTMLElement, key: string) =>
+		el.querySelector<HTMLElement>(`.fg-head-cell[data-key="${key}"]`)!.style.width;
+
+	it('fill what the fixed columns leave', () => {
+		// 1200 viewport − 44 gutter − 48 tail − 726 fixed columns.
+		const { el } = mount({ properties: flexName });
+		expect(headWidth(el, 'name')).toBe('382px');
+		expect(el.querySelector<HTMLElement>('.fg-canvas')!.style.width).toBe('1200px');
+	});
+
+	it('take a fixed width when resized, and flex again when reset', () => {
+		const { el, store } = mount({ properties: flexName });
+		act(() => store.updateColumn('name', { width: 300 }));
+		expect(headWidth(el, 'name')).toBe('300px');
+		act(() => {
+			el.querySelector('.fg-head-cell[data-key="name"] .fg-resize')!.dispatchEvent(
+				new MouseEvent('dblclick', { bubbles: true })
+			);
+		});
+		expect(headWidth(el, 'name')).toBe('382px');
+		expect(store.view.properties.find((p) => p.key === 'name')!.width).toBeUndefined();
+	});
+});
+
+describe('pinned columns', () => {
+	const withPins = (extra: Overrides = {}) => {
+		const opened: string[] = [];
+		const made = mount({
+			properties: [
+				{
+					key: 'dot',
+					kind: PropertyKind.Custom,
+					name: 'State',
+					pin: Pin.Start,
+					width: { default: 24 },
+					getValue: (t: { done: boolean }) => t.done,
+					cell: { render: (done: boolean) => <span className="dot" data-done={done || undefined} /> },
+				},
+				...properties,
+				{
+					key: 'menu',
+					kind: PropertyKind.Custom,
+					name: 'Row menu',
+					pin: Pin.End,
+					width: { default: 34 },
+					cell: {
+						render: () => (
+							<button type="button" className="more">
+								⋯
+							</button>
+						),
+					},
+				},
+			],
+			features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+			lifecycle: { onRecordOpen: (r: { id: string }) => opened.push(r.id) },
+			...extra,
+		});
+		return { ...made, opened };
+	};
+	const row = (el: HTMLElement, i: number) => el.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line]')[i]!;
+
+	it('draw at the edges, outside the columns, without a header label', () => {
+		const { el, store } = withPins();
+		expect(store.layout.columns.map((c) => c.key)).not.toContain('dot');
+		expect(store.view.properties.map((p) => p.key)).not.toContain('menu');
+		const first = row(el, 0);
+		const start = first.querySelector<HTMLElement>('.fg-pin-cell[data-pin="start"]')!;
+		expect(start.querySelector('.dot')).not.toBeNull();
+		expect(start.style.left).toBe('44px');
+		expect(first.querySelector('.fg-tail[data-pinned] .fg-pin-cell[data-pin="end"] .more')).not.toBeNull();
+		// The frozen primary column now starts after the gutter and the start pin.
+		expect(first.querySelector<HTMLElement>('[data-key="name"]')!.style.left).toBe('68px');
+		const head = el.querySelector('.fg-head')!;
+		expect(head.querySelector('.fg-pin-cell[data-pin="start"]')!.textContent).toBe('');
+		expect(head.querySelector('.fg-head-add[data-pinned]')).not.toBeNull();
+		expect(el.querySelector('.fg-head-cell[data-key="dot"]')).toBeNull();
+	});
+
+	it('are never the active cell, but a click on one still opens the row', () => {
+		const { el, store, opened } = withPins();
+		click(row(el, 1).querySelector('.fg-pin-cell[data-pin="start"]'));
+		expect(store.getState().activeCell).toBeNull();
+		expect(opened).toEqual(['b']);
+		click(row(el, 1).querySelector('.more'));
+		expect(opened).toEqual(['b']);
+	});
+
+	it('keep the tail when the property list is off', () => {
+		const { el } = withPins({ features: { columnVisibility: false } });
+		expect(el.querySelector('.fg-head .fg-head-add')).toBeNull();
+		expect(el.querySelector<HTMLElement>('.fg-head .fg-tail[data-pinned]')!.style.width).toBe('34px');
 	});
 });

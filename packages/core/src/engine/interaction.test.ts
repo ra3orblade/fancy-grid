@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { LineKind, NavDirection, RowHeight } from '../types/enums';
+import { LineKind, NavDirection, Pin, PropertyKind, RowHeight } from '../types/enums';
+import type { PropertySpec } from '../types/property';
 import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
-import { arrayMove, clampWidth, layoutColumns } from './columns';
+import { arrayMove, clampWidth, isOffered, layoutColumns } from './columns';
 import { getId, properties, tasks } from './fixtures';
-import { groupRecords } from './group';
+import { canGroupBy, groupRecords } from './group';
 import { buildLines, recordLines } from './lines';
 import { extendRange, isCellInRange, moveCell, rangeCells, rowSpan } from './navigation';
 import { propertyMap } from './query';
@@ -141,6 +142,72 @@ describe('columns', () => {
 		const list = ['a', 'b', 'c'];
 		expect(arrayMove(list, 0, 2)).toEqual(['b', 'c', 'a']);
 		expect(list).toEqual(['a', 'b', 'c']);
+	});
+});
+
+describe('flex and pinned columns', () => {
+	const custom = (key: string, extra: Partial<PropertySpec> = {}) =>
+		({ key, name: key, kind: PropertyKind.Text, ...extra }) as PropertySpec;
+	const layoutOf = (list: PropertySpec[], space?: number, tail = 0, stored?: Record<string, number>) => {
+		const m = propertyMap(list);
+		const view = normalizeView(
+			{ id: 'v', properties: stored ? list.map((p) => ({ key: p.key, width: stored[p.key] })) : undefined },
+			list
+		);
+		return layoutColumns(view.properties, m, 0, { space, tail });
+	};
+	const widthsOf = (layout: { columns: { key: string; width: number }[] }) =>
+		Object.fromEntries(layout.columns.map((c) => [c.key, c.width]));
+
+	it('shares the leftover width by weight', () => {
+		const list = [
+			custom('a', { width: { default: 100 } }),
+			custom('b', { width: { flex: 1 } }),
+			custom('c', { width: { flex: 2 } }),
+		];
+		expect(widthsOf(layoutOf(list, 1000))).toEqual({ a: 100, b: 300, c: 600 });
+		// The trailing column is taken off first; rounding goes to the last flex column.
+		expect(widthsOf(layoutOf(list, 1000, 48))).toEqual({ a: 100, b: 284, c: 568 });
+		expect(layoutOf(list, 1000).flexible).toBe(true);
+	});
+
+	it('holds flex columns within min and max and shares the rest again', () => {
+		const list = [
+			custom('a', { width: { flex: 1, min: 400 } }),
+			custom('b', { width: { flex: 1, max: 150 } }),
+			custom('c', { width: { flex: 1 } }),
+		];
+		expect(widthsOf(layoutOf(list, 600))).toEqual({ a: 400, b: 100, c: 100 });
+		expect(widthsOf(layoutOf(list, 2000))).toEqual({ a: 925, b: 150, c: 925 });
+	});
+
+	it('gives flex columns their default width while the space is unknown, and keeps a stored width', () => {
+		const list = [custom('a', { width: { flex: 1, default: 222 } }), custom('b', { width: { flex: 1 } })];
+		expect(widthsOf(layoutOf(list))).toEqual({ a: 222, b: 180 });
+		// A width in the view (a resize) fixes the column; the other one takes the rest.
+		const pinnedByHand = layoutOf(list, 1000, 0, { a: 250 });
+		expect(widthsOf(pinnedByHand)).toEqual({ a: 250, b: 750 });
+		expect(pinnedByHand.columns.map((c) => c.flex)).toEqual([false, true]);
+	});
+
+	it('keeps pinned properties out of the column order, the view and the pickers', () => {
+		const list = [
+			custom('dot', { pin: Pin.Start, width: { default: 24 } }),
+			custom('name', { primary: true }),
+			custom('menu', { pin: Pin.End, width: { default: 34 } }),
+			custom('more', { pin: Pin.End, width: { default: 30 } }),
+		];
+		const view = normalizeView({ id: 'v' }, list);
+		expect(view.properties.map((p) => p.key)).toEqual(['name']);
+		const layout = layoutOf(list, 1000, 48);
+		expect(layout.columns.map((c) => c.key)).toEqual(['name']);
+		expect(layout.pinStart.map((c) => `${c.key}@${c.left}:${c.width}`)).toEqual(['dot@0:24']);
+		expect(layout.pinEnd.map((c) => `${c.key}@${c.left}:${c.width}`)).toEqual(['menu@0:34', 'more@34:30']);
+		expect(layout.pinStartWidth).toBe(24);
+		// The tail is the wider of the end pins (64) and the property-list button (48).
+		expect(layout.tailWidth).toBe(64);
+		expect(isOffered(list[0]!)).toBe(false);
+		expect(canGroupBy({ ...list[0]!, kind: PropertyKind.Select, options: [] } as PropertySpec)).toBe(false);
 	});
 });
 
