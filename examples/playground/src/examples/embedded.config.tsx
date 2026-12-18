@@ -2,7 +2,8 @@
  * Example 6 — a grid inside a page: `chrome.height: GridHeight.Auto` makes it
  * as tall as its rows, so it scrolls with the page (still virtualised), the
  * name column flexes to fill the width, and two pinned columns sit at the
- * edges: a status dot and a row-menu button.
+ * edges: a status dot and a row-menu button. The filter row is shown
+ * (it can be hidden from the column list, the + in the header).
  */
 
 import {
@@ -55,6 +56,7 @@ export const embeddedGrid = defineGrid<Task>({
 	source: { kind: SourceKind.Memory, records: makeTasks(400, 11), getId: (t) => t.id },
 	features: {
 		rowOpen: { trigger: RowOpenTrigger.RowClick },
+		filterRow: { visible: true },
 		frozen: false,
 	},
 	lifecycle: { onRecordOpen: (task) => console.log('open', task.id) },

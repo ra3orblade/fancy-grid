@@ -16,6 +16,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `PropertyWidth.flex`: columns that share the leftover width by weight, within `min` and `max`.
 - `PropertyBase.pin` (`Pin.Start`, `Pin.End`): display-only columns at the edges of the grid, outside the column order and the pickers.
 - `chrome.height: GridHeight.Auto` with optional `chrome.maxHeight`: the grid, list and gallery grow with their rows; without a max height they scroll with the page and stay virtualised.
+- `features.filterRow`: a row of inputs under the grid header, each writing a rule into the view's filter; shown per view (`ViewState.filterRow`) and toggled from the column list. Conditions per kind (`filterRow.conditions`) or per property (`filter.row`).
 - Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 
 ## 0.1.0

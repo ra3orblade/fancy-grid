@@ -4,6 +4,7 @@
  */
 
 import type {
+	FilterCondition,
 	HeaderClick,
 	InsertPlacement,
 	PropertyKind,
@@ -82,6 +83,20 @@ export interface SortingOptions {
 	cycle?: SortDirection[];
 }
 
+export interface FilterRowOptions {
+	/** Shown in views that have not set it themselves (`ViewState.filterRow`). Default false. */
+	visible?: boolean;
+	/**
+	 * Condition the input of each property kind writes; `false` leaves that
+	 * kind without an input. Merged over `DEFAULT_FILTER_ROW_CONDITIONS`
+	 * (text kinds and custom: contains; number: equal). A property overrides
+	 * it with `filter.row`.
+	 */
+	conditions?: Partial<Record<PropertyKind, FilterCondition | false>>;
+	/** Wait after the last keystroke before filtering. Default 200. */
+	debounceMs?: number;
+}
+
 export interface InteractiveContentOptions {
 	/**
 	 * Elements inside a cell or card that keep their own clicks and keys:
@@ -109,6 +124,12 @@ export interface FeaturesConfig {
 	inlineCreate?: Feature<InlineCreateOptions>;
 	search?: Feature<SearchOptions>;
 	filtering?: Feature<{ nested?: boolean }>;
+	/**
+	 * A row of inputs under the grid header, one per filterable column, each
+	 * writing one rule into the view's filter. Toggled from the property list
+	 * menu. Off when `filtering` is off.
+	 */
+	filterRow?: Feature<FilterRowOptions>;
 	sorting?: Feature<SortingOptions>;
 	wrap?: Feature;
 	rowHeight?: Feature<{ options?: RowHeight[]; default?: RowHeight }>;

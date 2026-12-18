@@ -8,8 +8,8 @@ import { LocalStorageAdapter } from '@react-fancy-menus/core/runtime';
 import type { StorageAdapter } from '@react-fancy-menus/core/types';
 import { aggregate } from '../engine/aggregate';
 import { chartCategoryProperties } from '../engine/chart';
-import { type ColumnsLayout, arrayMove, clampWidth, layoutColumns } from '../engine/columns';
-import { defaultsFromFilter } from '../engine/filter';
+import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } from '../engine/columns';
+import { defaultsFromFilter, filterRowCondition, filterRowRule, setFilterRowValue } from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
 import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
 import { type Line, type RecordLine, buildLines, recordLines } from '../engine/lines';
@@ -25,6 +25,7 @@ import {
 	AnalyticsEventKind,
 	EditorKind,
 	EmptyPlacement,
+	FilterCondition,
 	GridHeight,
 	type GridMenu,
 	HeaderClick,
@@ -699,6 +700,38 @@ export class GridStore<TRecord = any> {
 	setFilter = (filter: FilterGroup): void => {
 		this.updateView({ filter });
 		this.track(AnalyticsEventKind.FilterChange);
+	};
+
+	/** The grid view shows its filter row. */
+	get filterRowVisible(): boolean {
+		const { filterRow } = this.features;
+		const view = this.view;
+		return filterRow.enabled && view.kind === ViewKind.Grid && (view.filterRow ?? filterRow.visible);
+	}
+
+	showFilterRow = (visible = !this.filterRowVisible): void => {
+		this.updateView({ filterRow: visible });
+	};
+
+	/** Condition the filter-row input of a column writes, or null when the column has none. */
+	filterRowCondition(key: string): FilterCondition | null {
+		const property = this.getProperty(key);
+		if (!property || !isOffered(property)) return null;
+		return filterRowCondition(property, this.features.filterRow.conditions);
+	}
+
+	/** Text a column's filter-row input shows: the value of its rule in the view's filter. */
+	filterRowValue(key: string): string {
+		const condition = this.filterRowCondition(key);
+		const rule = condition ? filterRowRule(this.view.filter, key, condition) : undefined;
+		return rule?.value === undefined || rule.value === null ? '' : String(rule.value);
+	}
+
+	setFilterRowValue = (key: string, value: string): void => {
+		const condition = this.filterRowCondition(key);
+		if (!condition) return;
+		const filter = setFilterRowValue(this.view.filter, key, condition, value, () => uid('rule'));
+		if (filter !== this.view.filter) this.setFilter(filter);
 	};
 
 	setSorts = (sorts: SortRule[]): void => {

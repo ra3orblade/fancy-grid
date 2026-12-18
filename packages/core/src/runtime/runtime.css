@@ -25,6 +25,8 @@
 	--fg-group-bg: var(--fg-bg);
 	--fg-cell-padding-x: 10px;
 	--fg-cell-padding-y: 8px;
+	/* Gap around a filter-row input inside its cell. */
+	--fg-filter-inset: 4px;
 
 	/* Cards (list, board, gallery) */
 	--fg-card-bg: var(--fg-bg);
@@ -1029,6 +1031,56 @@
 	height: var(--fg-foot-height);
 	margin-top: auto;
 	border-top: 1px solid var(--fg-border);
+}
+
+/* Filter row (features.filterRow): inputs under the header, sticky with it. */
+.fg-filter-row {
+	flex: none;
+	height: var(--fg-filter-row-height);
+	border-bottom: 1px solid var(--fg-border);
+	--fg-row-bg: var(--fg-head-bg);
+	background: var(--fg-head-bg);
+}
+
+.fg-filter-row[data-sticky] {
+	position: sticky;
+	top: var(--fg-head-height);
+	z-index: var(--fg-z-head);
+}
+
+.fg-filter-cell {
+	padding: var(--fg-filter-inset);
+}
+
+.fg-filter-input {
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	padding: 0 calc(var(--fg-cell-padding-x) / 2);
+	border: 1px solid transparent;
+	border-radius: var(--fg-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	outline: 0;
+}
+
+.fg-filter-input::placeholder {
+	color: var(--fg-muted-fg);
+}
+
+.fg-filter-input:hover {
+	border-color: var(--fg-field-border);
+}
+
+.fg-filter-input:focus {
+	border-color: var(--fg-accent);
+	background: var(--fg-bg);
+	box-shadow: 0 0 0 3px var(--fg-focus-ring);
+}
+
+.fg-filter-input[data-align="right"] {
+	text-align: right;
 }
 
 .fg-foot-cell {

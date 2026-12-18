@@ -21,7 +21,16 @@ import { canGroupBy } from '../engine/group';
 import { uid } from '../engine/view';
 import { iconParam, propertyIcon } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
-import { AggregateKind, Align, EmptyPlacement, GridIcon, GridMenu, PropertyKind, SortDirection } from '../types/enums';
+import {
+	AggregateKind,
+	Align,
+	EmptyPlacement,
+	GridIcon,
+	GridMenu,
+	PropertyKind,
+	SortDirection,
+	ViewKind,
+} from '../types/enums';
 import { type ActionItem, type GridMenuData, MENU_GROUP, actionMenu, divider, focusGridOf, section } from './shared';
 
 // ── Column header menu ──────────────────────────────────────────────────
@@ -231,7 +240,29 @@ interface PropertyItem {
 	name: string;
 	visible: boolean;
 	primary: boolean;
-	icon: IconParam;
+	icon?: IconParam;
+	/** The line above the filter-row switch. */
+	divider?: boolean;
+	/** The switch that shows the filter row (`features.filterRow`). */
+	filterRow?: boolean;
+}
+
+/** Entries after the properties: a divider and the filter-row switch, when the grid has a filter row. */
+function propertyListExtras(grid: GridMenuData['grid']): PropertyItem[] {
+	const store = storeOf(grid);
+	if (!store.features.filterRow.enabled || grid.view.kind !== ViewKind.Grid) return [];
+	const base = { visible: false, primary: false };
+	return [
+		{ ...base, id: 'fg-divider', name: '', divider: true },
+		{
+			...base,
+			id: 'fg-filter-row',
+			name: grid.t('filterRow'),
+			visible: store.filterRowVisible,
+			icon: iconParam(grid.config.icons, GridIcon.Filter, 14),
+			filterRow: true,
+		},
+	];
 }
 
 export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = defineMenu<
@@ -247,8 +278,8 @@ export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = def
 		kind: BodyKind.List,
 		source: {
 			kind: SourceKind.Prop,
-			getItems: ({ grid }) =>
-				grid.view.properties.flatMap((vp): PropertyItem[] => {
+			getItems: ({ grid }) => [
+				...grid.view.properties.flatMap((vp): PropertyItem[] => {
 					const property = grid.getProperty(vp.key);
 					if (!property || property.hidden) return [];
 					return [
@@ -261,8 +292,19 @@ export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = def
 						},
 					];
 				}),
+				...propertyListExtras(grid),
+			],
 		},
 		rows: [
+			{ kind: RowKind.Divider, match: (it) => !!it.divider },
+			{
+				kind: RowKind.Switch,
+				match: (it) => !!it.filterRow,
+				name: (it) => it.name,
+				icon: (it) => it.icon,
+				switchValue: (it) => it.visible,
+				onSwitch: (_, value, ctx) => storeOf((ctx.data as GridMenuData).grid).showFilterRow(value),
+			},
 			{
 				kind: RowKind.Switch,
 				match: (it) => it.primary,

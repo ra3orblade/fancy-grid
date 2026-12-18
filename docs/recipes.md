@@ -84,6 +84,14 @@ Flex columns share what the other columns leave of the viewport, by weight, with
 
 A pinned column sits at an edge, outside the column order: `Pin.Start` after the row checkbox, `Pin.End` in the trailing column, which then stays in view while the columns scroll. Pinned columns have no header label, are not listed in views, and are left out of filter, sort, group, search, charts and copy. They are display-only and never take the active cell; buttons and links inside them keep their own clicks (`features.interactiveContent`).
 
+## Filter row
+
+```ts
+features: { filterRow: { visible: true } }
+```
+
+A row of inputs under the header, one per column. Each writes one rule into the view's filter (`contains` for text kinds and custom properties, `equal` for numbers), so it shows in the filter menu and filter bar as well, and works with the toolbar off. Users show or hide it from the column list; the choice is kept per view (`ViewState.filterRow`). Change the condition per kind with `filterRow.conditions`, or per property with `filter: { row: FilterCondition.Equal }` (`row: false` for no input). Custom properties match on `cell.format`.
+
 ## Read-only cells
 
 ```ts

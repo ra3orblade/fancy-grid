@@ -26,7 +26,7 @@ defineGrid({ /* … */ theme: { '--fg-accent': 'rebeccapurple' } });
 | --- | --- |
 | Surface | `--fg-bg`, `--fg-fg`, `--fg-muted-fg`, `--fg-border`, `--fg-radius` |
 | Header and rows | `--fg-head-bg`, `--fg-head-fg`, `--fg-row-hover-bg`, `--fg-row-selected-bg`, `--fg-group-bg` |
-| Cells | `--fg-cell-padding-x`, `--fg-cell-padding-y` |
+| Cells | `--fg-cell-padding-x`, `--fg-cell-padding-y`, `--fg-filter-inset` (filter row) |
 | Cards (list, board, gallery) | `--fg-card-bg`, `--fg-card-border`, `--fg-card-radius`, `--fg-card-shadow`, `--fg-board-column-bg`, `--fg-cover-bg`, `--fg-cover-height` |
 | Charts and graph | `--fg-data-1` … `--fg-data-8` (series colours, in slot order), `--fg-data-other`, `--fg-chart-grid`, `--fg-graph-edge` |
 | Accent and selection | `--fg-accent`, `--fg-accent-fg`, `--fg-range-bg`, `--fg-frozen-shadow`, `--fg-danger` |

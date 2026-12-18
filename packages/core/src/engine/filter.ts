@@ -38,6 +38,68 @@ export function conditionNeedsValue(condition: FilterCondition): boolean {
 	return condition !== C.Empty && condition !== C.NotEmpty;
 }
 
+// ── Filter row ──────────────────────────────────────────────────────────
+
+/** Condition a filter-row input writes, by property kind. Kinds left out get no input. */
+export const DEFAULT_FILTER_ROW_CONDITIONS: Partial<Record<PropertyKind, FilterCondition | false>> = {
+	[PropertyKind.Text]: C.Contains,
+	[PropertyKind.LongText]: C.Contains,
+	[PropertyKind.Url]: C.Contains,
+	[PropertyKind.Email]: C.Contains,
+	[PropertyKind.Phone]: C.Contains,
+	[PropertyKind.Custom]: C.Contains,
+	[PropertyKind.Number]: C.Equal,
+};
+
+/**
+ * Condition the filter-row input of a property writes, or null for no
+ * input: `property.filter.row`, else the kind's entry in `conditions`. It
+ * must be one the property offers and one that takes a value.
+ */
+export function filterRowCondition(
+	property: PropertySpec,
+	conditions: Partial<Record<PropertyKind, FilterCondition | false>> = DEFAULT_FILTER_ROW_CONDITIONS
+): FilterCondition | null {
+	if (property.filter === false) return null;
+	const wanted = property.filter?.row ?? conditions[property.kind];
+	if (!wanted || !conditionNeedsValue(wanted)) return null;
+	return conditionsFor(property).includes(wanted) ? wanted : null;
+}
+
+/** The rule a filter-row input shows: a top-level rule of an AND filter, on that key, with that condition. */
+export function filterRowRule(filter: FilterGroup, key: string, condition: FilterCondition): FilterRule | undefined {
+	if (filter.operator !== FilterOperator.And) return undefined;
+	return filter.rules.find((n): n is FilterRule => !isFilterGroup(n) && n.key === key && n.condition === condition);
+}
+
+/**
+ * The filter after a filter-row input changes: its rule takes the new value,
+ * or goes when the value is blank, or is added. An OR filter with rules is
+ * kept whole as a group and ANDed with the new rule.
+ */
+export function setFilterRowValue(
+	filter: FilterGroup,
+	key: string,
+	condition: FilterCondition,
+	value: string,
+	makeId: () => string
+): FilterGroup {
+	const blank = !value.trim();
+	const existing = filterRowRule(filter, key, condition);
+	if (existing)
+		return {
+			...filter,
+			rules: blank
+				? filter.rules.filter((n) => n !== existing)
+				: filter.rules.map((n) => (n === existing ? { ...existing, value } : n)),
+		};
+	if (blank) return filter;
+	const rule: FilterRule = { id: makeId(), key, condition, value };
+	if (filter.operator === FilterOperator.And || !filter.rules.length)
+		return { ...filter, operator: FilterOperator.And, rules: [...filter.rules, rule] };
+	return { id: filter.id, operator: FilterOperator.And, rules: [{ ...filter, id: makeId() }, rule] };
+}
+
 export function isFilterGroup(node: FilterNode): node is FilterGroup {
 	return (node as FilterGroup).rules !== undefined;
 }

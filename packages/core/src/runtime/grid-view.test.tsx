@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { properties } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
+	FilterCondition,
 	GridHeight,
 	GridIcon,
 	GridMenu,
@@ -451,5 +452,75 @@ describe('auto height', () => {
 	it('keeps a fixed height as given', () => {
 		const { el } = auto({ height: 320 });
 		expect(el.querySelector<HTMLElement>('.fg-root')!.style.height).toBe('320px');
+	});
+});
+
+describe('filter row', () => {
+	const input = (el: HTMLElement, key: string) =>
+		el.querySelector<HTMLInputElement>(`.fg-filter-row [data-key="${key}"] input`);
+	const type = (el: HTMLInputElement, value: string) =>
+		act(() => {
+			const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+			set.call(el, value);
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+		});
+
+	it('is hidden until shown, and gone with the feature or in other layouts', () => {
+		const { el, store } = mount();
+		expect(el.querySelector('.fg-filter-row')).toBeNull();
+		act(() => store.showFilterRow(true));
+		expect(el.querySelector('.fg-filter-row')).not.toBeNull();
+		expect(store.view.filterRow).toBe(true);
+		expect(mount({ features: { filterRow: { visible: true } } }).el.querySelector('.fg-filter-row')).not.toBeNull();
+		expect(mount({ features: { filterRow: false } }).store.filterRowVisible).toBe(false);
+		expect(mount({ features: { filtering: false, filterRow: { visible: true } } }).store.filterRowVisible).toBe(
+			false
+		);
+	});
+
+	it('has an input for each column with a condition, under the sticky header', () => {
+		const { el } = mount({ features: { filterRow: { visible: true } } });
+		const row = el.querySelector<HTMLElement>('.fg-filter-row')!;
+		expect(row.previousElementSibling!.classList.contains('fg-head')).toBe(true);
+		expect(row.hasAttribute('data-sticky')).toBe(true);
+		expect(input(el, 'name')!.getAttribute('aria-label')).toBe('Filter Name');
+		expect(input(el, 'points')).not.toBeNull();
+		expect(input(el, 'status')).toBeNull();
+		expect(input(el, 'done')).toBeNull();
+		expect(row.querySelector<HTMLElement>('[data-key="name"]')!.style.left).toBe('44px');
+	});
+
+	it('writes a rule into the view filter, which the input follows', () => {
+		const { el, store } = mount({ features: { filterRow: { visible: true, debounceMs: 0 } } });
+		type(input(el, 'name')!, 'b');
+		expect(store.view.filter.rules).toMatchObject([
+			{ key: 'name', condition: FilterCondition.Contains, value: 'b' },
+		]);
+		expect(rows(el).length).toBeLessThan(6);
+		type(input(el, 'points')!, '3');
+		expect(store.view.filter.rules).toHaveLength(2);
+		// Escape clears the input and drops its rule.
+		press(input(el, 'name'), 'Escape');
+		expect(store.view.filter.rules).toMatchObject([{ key: 'points', value: '3' }]);
+		expect(input(el, 'name')!.value).toBe('');
+		// A change elsewhere (the filter menu, clear all) shows in the input.
+		act(() => store.setFilter({ ...store.view.filter, rules: [] }));
+		expect(input(el, 'points')!.value).toBe('');
+	});
+
+	it('waits out the debounce before filtering', async () => {
+		const { el, store } = mount({ features: { filterRow: { visible: true, debounceMs: 20 } } });
+		type(input(el, 'name')!, 'fix');
+		expect(store.view.filter.rules).toHaveLength(0);
+		expect(input(el, 'name')!.value).toBe('fix');
+		await act(() => new Promise((r) => setTimeout(r, 40)));
+		expect(store.view.filter.rules).toHaveLength(1);
+	});
+
+	it('keeps keys in the input instead of moving the active cell', () => {
+		const { el, store } = mount({ features: { filterRow: { visible: true } } });
+		act(() => store.setActiveCell({ recordId: 'a', key: 'name' }));
+		press(input(el, 'name'), 'ArrowDown');
+		expect(store.getState().activeCell).toMatchObject({ recordId: 'a' });
 	});
 });

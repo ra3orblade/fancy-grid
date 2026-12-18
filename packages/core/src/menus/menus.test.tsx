@@ -213,9 +213,38 @@ describe('aggregate, group and row menus', () => {
 		const list = items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<
 			Record<string, unknown>
 		>;
-		expect(list.map((i) => i.id)).toEqual(['name', 'status', 'tags', 'points', 'due', 'done']);
+		expect(list.map((i) => i.id)).toEqual([
+			'name',
+			'status',
+			'tags',
+			'points',
+			'due',
+			'done',
+			'fg-divider',
+			'fg-filter-row',
+		]);
 		expect(list.find((i) => i.id === 'tags')!.visible).toBe(false);
 		expect(list.find((i) => i.id === 'name')!.primary).toBe(true);
+	});
+
+	it('ends with the filter-row switch, which the feature or a non-grid view removes', () => {
+		const made = makeStore();
+		const list = () =>
+			items(propertyListMenu as MenuConfig<any, any, any>, made) as unknown as Array<Record<string, unknown>>;
+		const toggle = () => list().find((i) => i.filterRow);
+		expect(toggle()!.visible).toBe(false);
+		made.store.showFilterRow(true);
+		expect(toggle()!.visible).toBe(true);
+		const row = (propertyListMenu.body as any).rows.find((r: any) => r.match?.(toggle()));
+		row.onSwitch(toggle(), false, { data: { grid: made.store.ctx } });
+		expect(made.store.filterRowVisible).toBe(false);
+
+		expect(
+			items(propertyListMenu as MenuConfig<any, any, any>, makeStore({ features: { filterRow: false } })).length
+		).toBe(6);
+		expect(
+			items(propertyListMenu as MenuConfig<any, any, any>, makeStore({ features: { filtering: false } })).length
+		).toBe(6);
 	});
 });
 

@@ -116,6 +116,8 @@ export interface ViewState {
 	frozenCount: number;
 	rowHeight: RowHeight;
 	wrap: boolean;
+	/** Grid layout: the filter row is shown. Unset: `features.filterRow.visible`. */
+	filterRow?: boolean;
 	/** Record ids in manual order; applied only while `sorts` is empty. */
 	manualOrder?: string[];
 	card?: CardState;

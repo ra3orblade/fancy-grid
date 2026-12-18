@@ -2,8 +2,10 @@
  * Resolve `FeaturesConfig` (boolean | options) into flat, fully-defaulted flags.
  */
 
+import { DEFAULT_FILTER_ROW_CONDITIONS } from '../engine/filter';
 import { DEFAULT_GROUP_KINDS } from '../engine/group';
 import {
+	type FilterCondition,
 	HeaderClick,
 	InsertPlacement,
 	type PropertyKind,
@@ -32,6 +34,12 @@ export interface ResolvedFeatures {
 	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
 	search: { enabled: boolean; debounceMs: number; keys?: string[] };
 	filtering: { enabled: boolean; nested: boolean };
+	filterRow: {
+		enabled: boolean;
+		visible: boolean;
+		conditions: Partial<Record<PropertyKind, FilterCondition | false>>;
+		debounceMs: number;
+	};
 	sorting: { enabled: boolean; multi: boolean; headerClick: HeaderClick; cycle: SortDirection[] };
 	wrap: boolean;
 	rowHeight: { enabled: boolean; options: RowHeight[]; default: RowHeight };
@@ -121,6 +129,12 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 		},
 		search: { enabled: on(f.search), debounceMs: search.debounceMs ?? 200, keys: search.keys },
 		filtering: { enabled: on(f.filtering), nested: opts(f.filtering).nested ?? true },
+		filterRow: {
+			enabled: on(f.filtering) && on(f.filterRow),
+			visible: opts(f.filterRow).visible ?? false,
+			conditions: { ...DEFAULT_FILTER_ROW_CONDITIONS, ...opts(f.filterRow).conditions },
+			debounceMs: opts(f.filterRow).debounceMs ?? 200,
+		},
 		sorting: {
 			enabled: on(f.sorting),
 			multi: opts(f.sorting).multi ?? true,

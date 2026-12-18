@@ -71,7 +71,13 @@ export interface PropertyBase<TRecord = any, TValue = any> {
 	width?: PropertyWidth;
 	align?: Align;
 	cell?: CellOverride<TRecord, TValue>;
-	filter?: false | { conditions?: FilterCondition[] };
+	filter?:
+		| false
+		| {
+				conditions?: FilterCondition[];
+				/** Condition this column's filter-row input writes; `false` for no input. Default by kind (`features.filterRow.conditions`). */
+				row?: FilterCondition | false;
+		  };
 	sort?: false | { compare?: (a: TValue, b: TValue) => number };
 	group?: false | { getGroupId?: (value: TValue) => string | string[] };
 	aggregates?: false | AggregateKind[];

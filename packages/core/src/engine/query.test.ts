@@ -5,12 +5,22 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	PropertyKind,
 	SortDirection,
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { FilterGroup, FilterNode } from '../types/view';
 import { aggregate, aggregatesFor, formatAggregate } from './aggregate';
-import { conditionsFor, dateRange, defaultsFromFilter, flattenRules, matchFilter } from './filter';
+import {
+	conditionsFor,
+	dateRange,
+	defaultsFromFilter,
+	filterRowCondition,
+	filterRowRule,
+	flattenRules,
+	matchFilter,
+	setFilterRowValue,
+} from './filter';
 import { type Task, getId, ids, properties, tasks } from './fixtures';
 import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords, moveToGroup } from './group';
 import { propertyMap, runGroups, runQuery, selectRecords } from './query';
@@ -99,6 +109,54 @@ describe('filter', () => {
 			map
 		);
 		expect(defaults).toEqual({ status: 'doing', done: true });
+	});
+});
+
+describe('filter row', () => {
+	let n = 0;
+	const id = () => `r${++n}`;
+	const C = FilterCondition;
+
+	it('picks a condition by kind, by property, or none', () => {
+		expect(filterRowCondition(prop('name'))).toBe(C.Contains);
+		expect(filterRowCondition(prop('points'))).toBe(C.Equal);
+		// Kinds left out of the table get no input.
+		expect(filterRowCondition(prop('status'))).toBeNull();
+		expect(filterRowCondition(prop('done'))).toBeNull();
+		expect(filterRowCondition(prop('name'), { [PropertyKind.Text]: false })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: { row: C.Equal } })).toBe(C.Equal);
+		expect(filterRowCondition({ ...prop('name'), filter: { row: false } })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: false })).toBeNull();
+		// A condition the property does not offer, or one without a value, is no input.
+		expect(filterRowCondition({ ...prop('name'), filter: { conditions: [C.Equal] } })).toBeNull();
+		expect(filterRowCondition({ ...prop('name'), filter: { row: C.Empty } })).toBeNull();
+	});
+
+	it('adds, changes and removes its rule in an AND filter', () => {
+		const start = and(rule('done', C.Equal, true));
+		const added = setFilterRowValue(start, 'name', C.Contains, 'fix', id);
+		expect(added.rules).toHaveLength(2);
+		expect(filterRowRule(added, 'name', C.Contains)!.value).toBe('fix');
+		const changed = setFilterRowValue(added, 'name', C.Contains, 'fix l', id);
+		expect(changed.rules).toHaveLength(2);
+		expect(filterRowRule(changed, 'name', C.Contains)!.value).toBe('fix l');
+		expect(filterRowRule(added, 'name', C.Contains)!.value).toBe('fix');
+		const removed = setFilterRowValue(changed, 'name', C.Contains, '  ', id);
+		expect(removed.rules).toEqual(start.rules);
+		expect(setFilterRowValue(start, 'name', C.Contains, '', id)).toBe(start);
+	});
+
+	it('keeps an OR filter whole and ANDs the new rule with it', () => {
+		const either = or(rule('done', C.Equal, true), rule('points', C.Greater, 5));
+		const next = setFilterRowValue(either, 'name', C.Contains, 'fix', id);
+		expect(next.operator).toBe(FilterOperator.And);
+		expect(next.id).toBe(either.id);
+		expect(next.rules[0]).toMatchObject({ operator: FilterOperator.Or, rules: either.rules });
+		expect(filterRowRule(next, 'name', C.Contains)!.value).toBe('fix');
+		// An empty OR filter just becomes an AND one.
+		expect(setFilterRowValue(or(), 'name', C.Contains, 'fix', id).rules).toHaveLength(1);
+		// Rules nested in a group are not the filter row's.
+		expect(filterRowRule(either, 'done', C.Equal)).toBeUndefined();
 	});
 });
 

@@ -518,6 +518,26 @@ for (const [example, settle] of [
 	expect('embedded: the tail sits at the right edge', before.tail, before.gridRight);
 	expect('embedded: pinned cells render', [before.dot, before.menu], [true, true]);
 
+	// The filter row filters, and sticks under the header.
+	await page.type('.fg-filter-row [data-key="name"] input', 'fix');
+	await sleep(400);
+	const filtered = await rowCount(page);
+	expect('embedded: the filter row filters', filtered, (n) => n > 1 && n < 401);
+	await page.$eval('.page', (el) => el.scrollTo(0, 600));
+	await sleep(200);
+	const stuck = await page.evaluate(() => {
+		const head = document.querySelector('.fg-head').getBoundingClientRect();
+		const row = document.querySelector('.fg-filter-row').getBoundingClientRect();
+		return Math.round(row.top - head.bottom);
+	});
+	expect('embedded: the filter row sticks under the header', stuck, (d) => Math.abs(d) <= 1);
+	await page.$eval('.fg-filter-row [data-key="name"] input', (el) => el.focus());
+	await page.keyboard.press('Escape');
+	await sleep(100);
+	expect('embedded: Escape clears the filter', await rowCount(page), 401);
+	await page.$eval('.page', (el) => el.scrollTo(0, 0));
+	await sleep(100);
+
 	await page.$eval('.page', (el) => el.scrollTo(0, 3000));
 	await sleep(300);
 	const after = await geometry();

@@ -44,6 +44,7 @@ import { Tag, renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf } from './cells/util';
 import { DropZone, RecordDnd, useRecordDnd } from './dnd';
+import { FilterRow } from './filter-row';
 import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph } from './icons';
@@ -460,6 +461,7 @@ export function GridView<TRecord = any>() {
 	const wrap = features.wrap && view.wrap;
 	const rowHeight = metrics.rowHeights[store.rowHeight];
 	const showFooter = store.canAggregate;
+	const filterRow = store.filterRowVisible;
 
 	// ── Row virtualisation ──────────────────────────────────────────────
 	// Rows scroll in the grid's own scroller, or with the page when the grid is as tall as its rows.
@@ -473,8 +475,8 @@ export function GridView<TRecord = any>() {
 		estimateSize: (i) => lineHeight(lines[i]!, rowHeight, metrics),
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 8,
-		// Scroll offsets are measured from the body, which sits under the sticky header.
-		scrollPaddingStart: metrics.headerHeight,
+		// Scroll offsets are measured from the body, which sits under the sticky header (and filter row).
+		scrollPaddingStart: metrics.headerHeight + (filterRow ? metrics.filterRowHeight : 0),
 		scrollPaddingEnd: showFooter ? metrics.footerHeight : 0,
 	});
 	// Fixed heights change with the row-height setting; cached sizes must follow.
@@ -762,12 +764,14 @@ export function GridView<TRecord = any>() {
 						>
 							<div style={{ width }}>
 								<HeaderRow columns={columns} sticky={false} />
+								{filterRow ? <FilterRow columns={columns} sticky={false} /> : null}
 							</div>
 						</div>
 					) : null}
 					<div ref={scrollerRef} className="fg-scroller">
 						<div className="fg-canvas" style={{ width }}>
 							{page ? null : <HeaderRow columns={columns} sticky={features.stickyHeader} />}
+							{filterRow && !page ? <FilterRow columns={columns} sticky={features.stickyHeader} /> : null}
 							{/* biome-ignore lint/a11y/useKeyWithMouseEvents: range dragging is pointer-only; Shift+arrows is the keyboard path */}
 							<div
 								ref={bodyRef}
