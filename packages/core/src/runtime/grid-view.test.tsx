@@ -1,7 +1,7 @@
 import { MenuProvider } from '@react-fancy-menus/core';
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { properties } from '../engine/fixtures';
+import { properties, tasks } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
 import {
 	FilterCondition,
@@ -14,6 +14,7 @@ import {
 	RowHeight,
 	RowOpenTrigger,
 	SortDirection,
+	SourceKind,
 	ViewKind,
 } from '../types/enums';
 import type { GridConfig } from '../types/grid-config';
@@ -522,5 +523,82 @@ describe('filter row', () => {
 		act(() => store.setActiveCell({ recordId: 'a', key: 'name' }));
 		press(input(el, 'name'), 'ArrowDown');
 		expect(store.getState().activeCell).toMatchObject({ recordId: 'a' });
+	});
+});
+
+describe('a store source under polling', () => {
+	type Task = (typeof tasks)[number];
+	const polled = (isEqual?: (a: Task, b: Task) => boolean) => {
+		let snapshot: Task[] = tasks.map((t) => ({ ...t }));
+		const listeners = new Set<() => void>();
+		const renders: string[] = [];
+		const made = mount({
+			properties: properties.map((p) =>
+				p.key === 'name'
+					? {
+							...p,
+							kind: PropertyKind.Custom,
+							cell: {
+								render: (v: string, t: Task) => {
+									renders.push(t.id);
+									return v;
+								},
+							},
+						}
+					: p
+			),
+			source: {
+				kind: SourceKind.Store,
+				getId: (t: Task) => t.id,
+				getSnapshot: () => snapshot,
+				subscribe: (fn: () => void) => {
+					listeners.add(fn);
+					return () => listeners.delete(fn);
+				},
+				isEqual,
+			},
+		});
+		const poll = (change?: (t: Task) => Task) =>
+			act(() => {
+				snapshot = snapshot.map((t) => (change ? change({ ...t }) : { ...t, tags: [...t.tags] }));
+				for (const l of listeners) l();
+			});
+		return { ...made, renders, poll };
+	};
+
+	it('keeps the active cell, range and open menu through new copies of the same records', () => {
+		const { store, el, poll, openMenu, closeMenus } = polled();
+		act(() => store.setActiveCell({ recordId: 'b', lineId: store.lines[1]!.id, key: 'status' }));
+		act(() => store.openMenu(GridMenu.RowContext, null, { recordId: 'b' }));
+		const scroller = el.querySelector<HTMLElement>('.fg-scroller')!;
+		scroller.scrollTop = 30;
+		for (let i = 0; i < 10; i++) poll();
+		expect(store.getState().activeCell).toMatchObject({ recordId: 'b', key: 'status' });
+		expect(openMenu).toHaveBeenCalledTimes(1);
+		expect(closeMenus).not.toHaveBeenCalled();
+		expect(scroller.scrollTop).toBe(30);
+	});
+
+	it('draws only the rows a state change touches', () => {
+		const { renders, store } = polled();
+		renders.length = 0;
+		act(() => store.setActiveCell({ recordId: 'b', key: 'status' }));
+		expect(renders).toEqual(['b']);
+		renders.length = 0;
+		act(() => store.setActiveCell({ recordId: 'd', key: 'status' }));
+		expect(renders.sort()).toEqual(['b', 'd']);
+	});
+
+	it('with isEqual, re-renders only the rows whose record changed', () => {
+		const { renders, poll, store } = polled((a, b) => JSON.stringify(a) === JSON.stringify(b));
+		const before = store.lines.map((l) => (l as { record?: unknown }).record);
+		renders.length = 0;
+		for (let i = 0; i < 10; i++) poll();
+		expect(renders).toEqual([]);
+		// The records keep their objects, so whatever the host compares by identity holds.
+		const records = () => store.lines.map((l) => (l as { record?: unknown }).record);
+		expect(records().every((r, i) => r === before[i])).toBe(true);
+		poll((t) => (t.id === 'c' ? { ...t, name: 'Changed' } : t));
+		expect(renders).toEqual(['c']);
 	});
 });

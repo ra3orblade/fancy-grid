@@ -20,6 +20,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `presets.staticTable(overrides?)`: a partial config for small read-only tables (no toolbar, gutter, selection, navigation, editing or column menus; auto height; flexing columns).
 - `chrome.metrics.columnWidth.flex`: a flex weight for every column without a width of its own.
 - With `cellNavigation: false`, cell text can be selected.
+- `StoreSource.isEqual`: for stores that poll or refetch, unchanged records keep their earlier objects, so their rows are not drawn again.
+- A reload that returns the same records keeps the buckets, groups and line objects, and lines that did not change keep theirs: only rows whose record changed draw again.
+- Fixed: every visible row re-rendered on any state change (the record drag sensor got new options on each render, which gave dnd-kit new activators).
 - Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 
 ## 0.1.0

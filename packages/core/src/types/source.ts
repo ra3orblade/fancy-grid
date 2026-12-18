@@ -130,6 +130,13 @@ export interface StoreSource<TRecord = any> {
 	getId: (record: TRecord) => string;
 	/** The records right now. Changed records must be new objects. */
 	getSnapshot: () => TRecord[];
+	/**
+	 * For a store that hands over new objects for unchanged records (polling,
+	 * a refetch): true when a new record is the same as the one it replaces
+	 * (same id). The grid then keeps the old object, so its row is not drawn
+	 * again. Without it, records compare by identity.
+	 */
+	isEqual?: (previous: TRecord, next: TRecord) => boolean;
 	/** Call `onChange` whenever the snapshot or the status changed. Returns an unsubscribe function. */
 	subscribe: (onChange: () => void) => () => void;
 	getStatus?: () => SourceStatus;

@@ -247,6 +247,7 @@ The grid filters, sorts, groups and aggregates the snapshot in the browser and n
 
 - Only `getId`, `getSnapshot` and `subscribe` are required. As with the remote source, a missing method removes the matching UI, and a config that adds or drops a method later takes effect at once.
 - A changed record must be a new object (rows are compared by identity). A store that mutates in place should hand out copies, for example MobX `toJS`.
+- A store that polls or refetches hands over new objects even for records that did not change. Pass `isEqual: (previous, next) => …` and the grid keeps the earlier object for every record it says is unchanged: only the rows of changed records draw again. The active cell, range, selection, open menus and scroll position stay through any refresh that keeps the records' ids.
 - Writes may return a promise. Until it settles the grid draws the result over the snapshot, so the store can update optimistically, on success, or by refetching before it resolves. A rejection drops the pending change and reaches `lifecycle.onError`.
 
 `loadMore` is called once, when the end of the loaded records comes into view and `getStatus().hasMore` is true, and not again until the store reports a change. Paging covers the whole list, even in a grouped view or on a board. While `loading` is true the grid keeps showing the records it has; it shows its loading state only when there are none yet.

@@ -22,7 +22,7 @@ import {
 	useSensors,
 } from '@dnd-kit/core';
 import { snapCenterToCursor } from '@dnd-kit/modifiers';
-import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type HTMLAttributes, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type RecordLine, recordLines } from '../engine/lines';
 import { formatValue, getValue } from '../engine/values';
 import { InsertPlacement } from '../types/enums';
@@ -175,12 +175,12 @@ export interface RecordDndProps<TRecord> {
 }
 
 export function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndProps<TRecord>) {
-	const sensors = useSensors(
-		useSensor(RecordSensor, {
-			activationConstraint: { distance: 6 },
-			isInteractive: (target) => store.isInteractive(target),
-		} as RecordSensorOptions)
+	// Stable options: new ones would give dnd-kit new activators, and every draggable row would draw again.
+	const sensorOptions = useMemo<RecordSensorOptions>(
+		() => ({ activationConstraint: { distance: 6 }, isInteractive: (target) => store.isInteractive(target) }),
+		[store]
 	);
+	const sensors = useSensors(useSensor(RecordSensor, sensorOptions));
 	const [state, setState] = useState<DndState>(IDLE);
 	const target = useRef<Resolved | null>(null);
 	const origin = useRef<RecordLine<TRecord> | null>(null);

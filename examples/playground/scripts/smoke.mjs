@@ -171,7 +171,8 @@ const menuRows = (page) => page.$$eval('.fm-row', (l) => l.map((el) => el.textCo
 
 	// New record.
 	await page.click('.fg-toolbar-item[data-kind="new"] button');
-	await sleep(300);
+	// Type only once the new row's editor has focus: until then keys would press the New button again.
+	await page.waitForFunction(() => document.activeElement?.matches('.fg-editor'), { timeout: 3000 });
 	await page.keyboard.type('Brand new task');
 	await page.keyboard.press('Enter');
 	await sleep(150);

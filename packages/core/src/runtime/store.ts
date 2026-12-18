@@ -12,7 +12,7 @@ import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } f
 import { defaultsFromFilter, filterRowCondition, filterRowRule, setFilterRowValue } from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
 import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
-import { type Line, type RecordLine, buildLines, recordLines } from '../engine/lines';
+import { type Line, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
 import { moveIds, nextHeaderSort } from '../engine/sort';
@@ -97,6 +97,50 @@ function memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R 
 		}
 		return last;
 	};
+}
+
+/** Same records (by object) in the same order. */
+function sameRecords<T>(a: T[], b: T[]): boolean {
+	return a.length === b.length && a.every((r, i) => r === b[i]);
+}
+
+/**
+ * The buckets and groups of a reload, keeping each earlier bucket (and the
+ * whole map, and the groups) that has not changed, so the lines and rows
+ * built from them are kept too: a store that hands over an unchanged
+ * snapshot redraws nothing.
+ */
+function keepUnchanged<TRecord>(
+	before: Record<string, Bucket<TRecord>>,
+	after: Record<string, Bucket<TRecord>>,
+	groupsBefore: GroupInfo[] | null,
+	groupsAfter: GroupInfo[] | null
+): { buckets: Record<string, Bucket<TRecord>>; groups: GroupInfo[] | null } {
+	let all = Object.keys(before).length === Object.keys(after).length;
+	const buckets: Record<string, Bucket<TRecord>> = {};
+	for (const [id, next] of Object.entries(after)) {
+		const prev = before[id];
+		const same =
+			!!prev &&
+			prev.total === next.total &&
+			prev.hasMore === next.hasMore &&
+			prev.loading === next.loading &&
+			sameRecords(prev.records, next.records);
+		buckets[id] = same ? prev : next;
+		if (!same) all = false;
+	}
+	const sameGroups =
+		groupsBefore === groupsAfter ||
+		(!!groupsBefore &&
+			!!groupsAfter &&
+			groupsBefore.length === groupsAfter.length &&
+			groupsBefore.every(
+				(g, i) =>
+					g.id === groupsAfter[i]!.id &&
+					g.count === groupsAfter[i]!.count &&
+					g.value === groupsAfter[i]!.value
+			));
+	return { buckets: all ? before : buckets, groups: sameGroups ? groupsBefore : groupsAfter };
 }
 
 export class GridStore<TRecord = any> {
@@ -346,11 +390,16 @@ export class GridStore<TRecord = any> {
 			footers: boolean
 		): Line<TRecord>[] => {
 			const getId = this.adapter.getId;
-			if (!groups) return buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow });
-			const byGroup = new Map(Object.entries(buckets).map(([id, b]) => [id, b.records]));
-			return buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers });
+			const byGroup = groups ? new Map(Object.entries(buckets).map(([id, b]) => [id, b.records])) : undefined;
+			const built = groups
+				? buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers })
+				: buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow });
+			// Unchanged lines keep their objects, so only the rows of changed records draw again.
+			this.lastLines = keepLines(this.lastLines, built);
+			return this.lastLines;
 		}
 	);
+	private lastLines: Line<TRecord>[] = [];
 
 	get lines(): Line<TRecord>[] {
 		const s = this.state;
@@ -846,9 +895,9 @@ export class GridStore<TRecord = any> {
 				}
 				// A store that is fetching keeps what it has on screen; "Loading" only while there is nothing to draw.
 				const empty = Object.values(buckets).every((b) => !b.records.length);
+				const kept = keepUnchanged(this.state.buckets, buckets, this.state.groups, groups);
 				this.set({
-					buckets,
-					groups,
+					...kept,
 					loading: !!status.loading && empty,
 					error: status.error ?? null,
 					...this.pruned(buckets),

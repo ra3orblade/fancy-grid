@@ -5,7 +5,7 @@ import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
 import { DEFAULT_COLUMN_WIDTHS, arrayMove, clampWidth, flexWeight, isOffered, layoutColumns } from './columns';
 import { getId, properties, tasks } from './fixtures';
 import { canGroupBy, groupRecords } from './group';
-import { buildLines, recordLines } from './lines';
+import { buildLines, keepLines, recordLines } from './lines';
 import { extendRange, isCellInRange, moveCell, rangeCells, rowSpan } from './navigation';
 import { propertyMap } from './query';
 import { formatValue, parseValue } from './values';
@@ -142,6 +142,31 @@ describe('columns', () => {
 		const list = ['a', 'b', 'c'];
 		expect(arrayMove(list, 0, 2)).toEqual(['b', 'c', 'a']);
 		expect(list).toEqual(['a', 'b', 'c']);
+	});
+});
+
+describe('keepLines', () => {
+	const getId = (t: { id: string }) => t.id;
+	const records = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+	it('keeps unchanged lines and the whole list when nothing changed', () => {
+		const first = buildLines({ getId, records, addRow: true });
+		expect(keepLines([], first)).toBe(first);
+		const again = buildLines({ getId, records, addRow: true });
+		expect(again).not.toBe(first);
+		expect(keepLines(first, again)).toBe(first);
+	});
+
+	it('replaces only the lines whose fields changed', () => {
+		const first = buildLines({ getId, records });
+		const changed = { id: 'b' };
+		const next = keepLines(first, buildLines({ getId, records: [records[0]!, changed, records[2]!] }));
+		expect(next).not.toBe(first);
+		expect(next.map((l, i) => l === first[i])).toEqual([true, false, true]);
+		// A moved record keeps its line only if its index did not change.
+		const moved = keepLines(first, buildLines({ getId, records: [records[1]!, records[0]!, records[2]!] }));
+		expect(moved[2]).toBe(first[2]);
+		expect(moved[0]).not.toBe(first[1]);
 	});
 });
 

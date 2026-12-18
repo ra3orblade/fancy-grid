@@ -167,10 +167,34 @@ export function createStoreAdapter<TRecord>(
 	const touch = () => {
 		cached = null;
 	};
+	// With `isEqual`: the snapshot as last read, each unchanged record kept as its earlier object.
+	let kept: { snapshot: TRecord[]; records: TRecord[]; byId: Map<string, TRecord> } | null = null;
+	const stable = (snapshot: TRecord[]): TRecord[] => {
+		const isEqual = current.isEqual;
+		if (!isEqual) {
+			kept = null;
+			return snapshot;
+		}
+		if (kept?.snapshot === snapshot) return kept.records;
+		const byId = new Map<string, TRecord>();
+		let same = kept?.records.length === snapshot.length;
+		const records = snapshot.map((next, i) => {
+			const id = getId(next);
+			const previous = kept?.byId.get(id);
+			const record = previous !== undefined && previous !== next && isEqual(previous, next) ? previous : next;
+			byId.set(id, record);
+			if (record !== kept?.records[i]) same = false;
+			return record;
+		});
+		// Nothing changed: hand back the same array, so everything built from it can be kept too.
+		const out = same ? kept!.records : records;
+		kept = { snapshot, records: out, byId };
+		return out;
+	};
 	const read = (): TRecord[] => {
 		const snapshot = current.getSnapshot();
 		if (cached?.snapshot === snapshot) return cached.records;
-		let records = snapshot;
+		let records = stable(snapshot);
 		if (removed.size) records = records.filter((r) => !removed.has(getId(r)));
 		if (patched.size) records = records.map((r) => patched.get(getId(r)) ?? r);
 		if (order) {

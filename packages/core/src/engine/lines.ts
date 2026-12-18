@@ -89,3 +89,28 @@ export function buildLines<TRecord>(input: BuildLinesInput<TRecord>): Line<TReco
 export function recordLines<TRecord>(lines: Line<TRecord>[]): RecordLine<TRecord>[] {
 	return lines.filter((l): l is RecordLine<TRecord> => l.kind === LineKind.Record);
 }
+
+/**
+ * `next` with every line that equals its namesake in `previous` (same id,
+ * same fields by identity) replaced by that earlier object, so rows drawn
+ * from unchanged lines are not drawn again. Returns `previous` itself when
+ * nothing changed.
+ */
+export function keepLines<TRecord>(previous: Line<TRecord>[], next: Line<TRecord>[]): Line<TRecord>[] {
+	if (!previous.length) return next;
+	const byId = new Map(previous.map((line) => [line.id, line]));
+	let all = previous.length === next.length;
+	const out = next.map((line, i) => {
+		const before = byId.get(line.id);
+		const kept = before && sameFields(before, line) ? before : line;
+		if (kept !== previous[i]) all = false;
+		return kept;
+	});
+	return all ? previous : out;
+}
+
+function sameFields(a: object, b: object): boolean {
+	const ka = Object.keys(a);
+	if (ka.length !== Object.keys(b).length) return false;
+	return ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+}
