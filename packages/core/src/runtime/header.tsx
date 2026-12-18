@@ -8,7 +8,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dn
 import { CSS } from '@dnd-kit/utilities';
 import { ArrowDown, ArrowUp, Check, Minus, Plus } from '@phosphor-icons/react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
-import type { ColumnLayout } from '../engine/columns';
+import { type ColumnLayout, defaultWidth } from '../engine/columns';
 import { GridMenu, SortDirection } from '../types/enums';
 import type { VisibleColumns } from './grid-view';
 import { useGridStore, useStoreState } from './hooks';
@@ -102,7 +102,9 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 					onClick={(e) => e.stopPropagation()}
 					onDoubleClick={(e) => {
 						e.stopPropagation();
-						store.updateColumn(column.key, { width: column.property.width?.default ?? 180 });
+						store.updateColumn(column.key, {
+							width: defaultWidth(column.property, store.metrics.columnWidth),
+						});
 					}}
 				/>
 			) : null}

@@ -18,6 +18,7 @@ import { propertyMap } from '../engine/query';
 import { moveIds } from '../engine/sort';
 import { getValue, setValue } from '../engine/values';
 import { normalizeView, normalizeViews, uid } from '../engine/view';
+import type { ColumnWidthMetrics, GridMetrics } from '../types/chrome';
 import type { AnalyticsEvent, CellAddress, CellRange, GridCtx } from '../types/context';
 import {
 	AggregateKind,
@@ -26,6 +27,7 @@ import {
 	type GridMenu,
 	InsertPlacement,
 	NavDirection,
+	RowHeight,
 	SelectionMode,
 	SourceEventKind,
 	ViewKind,
@@ -37,6 +39,7 @@ import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatc
 import type { FilterGroup, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { cellMenuOf, editorKindOf } from './cells/util';
 import { type ResolvedFeatures, resolveFeatures } from './features';
+import { resolveMetrics } from './metrics';
 import { type SourceAdapter, createAdapter, sourceShape } from './source';
 
 export interface Bucket<TRecord = any> {
@@ -94,6 +97,7 @@ function memo<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R 
 export class GridStore<TRecord = any> {
 	config: GridConfig<TRecord>;
 	features: ResolvedFeatures;
+	metrics: GridMetrics;
 	adapter: SourceAdapter<TRecord>;
 	readonly ctx: GridCtx<TRecord>;
 
@@ -113,6 +117,7 @@ export class GridStore<TRecord = any> {
 		this.config = config;
 		this.deps = deps;
 		this.features = resolveFeatures(config.features);
+		this.metrics = resolveMetrics(config.chrome?.metrics);
 		this.propMap = propertyMap(config.properties);
 		this.adapter = this.makeAdapter();
 		const views = this.initialViews();
@@ -223,6 +228,7 @@ export class GridStore<TRecord = any> {
 		const prev = this.config;
 		this.config = config;
 		this.features = resolveFeatures(config.features);
+		this.metrics = resolveMetrics(config.chrome?.metrics);
 		let reload = false;
 		if (config.properties !== prev.properties) {
 			this.propMap = propertyMap(config.properties);
@@ -278,13 +284,22 @@ export class GridStore<TRecord = any> {
 	getProperty = (key: string): PropertySpec<TRecord> | undefined => this.propMap.get(key);
 
 	private layoutMemo = memo(
-		(props: ViewProperty[], map: Map<string, PropertySpec<TRecord>>, frozen: number): ColumnsLayout<TRecord> =>
-			layoutColumns(props, map, frozen)
+		(
+			props: ViewProperty[],
+			map: Map<string, PropertySpec<TRecord>>,
+			frozen: number,
+			widths: ColumnWidthMetrics
+		): ColumnsLayout<TRecord> => layoutColumns(props, map, frozen, widths)
 	);
 
 	get layout(): ColumnsLayout<TRecord> {
 		const view = this.view;
-		return this.layoutMemo(view.properties, this.propMap, this.features.frozen.enabled ? view.frozenCount : 0);
+		return this.layoutMemo(
+			view.properties,
+			this.propMap,
+			this.features.frozen.enabled ? view.frozenCount : 0,
+			this.metrics.columnWidth
+		);
 	}
 
 	private linesMemo = memo(
@@ -401,6 +416,11 @@ export class GridStore<TRecord = any> {
 		return this.features.grouping.enabled && !!this.adapter.groups;
 	}
 
+	/** Row height of the active view, or the configured one when users cannot change it. */
+	get rowHeight(): RowHeight {
+		return this.features.rowHeight.enabled ? this.view.rowHeight : this.features.rowHeight.default;
+	}
+
 	get canAggregate(): boolean {
 		return this.features.aggregates && (this.adapter.sync || !!this.adapter.aggregate);
 	}
@@ -420,6 +440,7 @@ export class GridStore<TRecord = any> {
 			frozenCount: this.features.frozen.count,
 			frozenMax: this.features.frozen.max,
 			rowHeight: this.features.rowHeight.default,
+			columnWidths: this.metrics.columnWidth,
 		};
 	}
 
@@ -607,7 +628,7 @@ export class GridStore<TRecord = any> {
 	updateColumn = (key: string, patch: Partial<ViewProperty>): void => {
 		const property = this.propMap.get(key);
 		const next = { ...patch };
-		if (next.width !== undefined) next.width = clampWidth(next.width, property);
+		if (next.width !== undefined) next.width = clampWidth(next.width, property, this.metrics.columnWidth);
 		if (property?.primary) next.visible = true;
 		this.updateView({ properties: this.view.properties.map((p) => (p.key === key ? { ...p, ...next, key } : p)) });
 		if (patch.visible !== undefined) this.track(AnalyticsEventKind.ColumnToggle, { key });

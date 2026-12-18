@@ -5,6 +5,7 @@ export type { Bucket, EditingState, GridState } from './store';
 export { useGrid, useGridSelector, useGridStore } from './hooks';
 export { resolveFeatures } from './features';
 export type { ResolvedFeatures } from './features';
+export { DEFAULT_METRICS, resolveMetrics } from './metrics';
 export { createAdapter, createMemoryAdapter } from './source';
 export type { SourceAdapter } from './source';
 export { renderCellDisplay, Tag } from './cells/display';

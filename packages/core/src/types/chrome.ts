@@ -6,7 +6,7 @@
 import type { IconParam } from '@react-fancy-menus/core/types';
 import type { ReactNode } from 'react';
 import type { GridCtx } from './context';
-import type { ToolbarItemKind } from './enums';
+import type { CardSize, PropertyKind, RowHeight, ToolbarItemKind } from './enums';
 
 interface ToolbarItemBase {
 	/** Stable key; defaults to the kind. */
@@ -52,6 +52,52 @@ export interface SelectionAction<TRecord = any> {
 	onClick: (ids: string[], ctx: GridCtx<TRecord>) => void | Promise<void>;
 }
 
+/** Column widths used where a property sets none. */
+export interface ColumnWidthMetrics {
+	/** Narrowest any column may get. */
+	min: number;
+	/** Widest any column may get. */
+	max: number;
+	/** Width of a column whose kind has no entry in `kinds`. */
+	default: number;
+	/** Width of the primary column. */
+	primary: number;
+	/** Width per property kind. */
+	kinds: Partial<Record<PropertyKind, number>>;
+}
+
+/**
+ * Pixel sizes of the layouts. The virtualisers need them as numbers, so they
+ * are set here rather than in CSS; the grid writes the heights to `--fg-*`
+ * tokens so the stylesheet follows.
+ */
+export interface GridMetrics {
+	/** Grid row height for each `RowHeight` setting. */
+	rowHeights: Record<RowHeight, number>;
+	/** Record row height of the list layout. */
+	listRowHeight: number;
+	headerHeight: number;
+	/** The row of filter inputs under the header. */
+	filterRowHeight: number;
+	groupHeight: number;
+	footerHeight: number;
+	addRowHeight: number;
+	/** Leading column with the drag handle and row checkbox. */
+	gutterWidth: number;
+	/** Trailing column with the property-list button. */
+	tailWidth: number;
+	columnWidth: ColumnWidthMetrics;
+	/** Board column width per card size. */
+	boardColumnWidth: Record<CardSize, number>;
+	/** Narrowest a gallery card may get, per card size. */
+	galleryCardWidth: Record<CardSize, number>;
+}
+
+/** `chrome.metrics`: any subset; nested records merge with the defaults key by key. */
+export type MetricsInit = {
+	[K in keyof GridMetrics]?: GridMetrics[K] extends object ? Partial<GridMetrics[K]> : GridMetrics[K];
+};
+
 export interface ChromeConfig<TRecord = any> {
 	/** `false` hides the toolbar. Omit for the default layout. */
 	toolbar?: false | ToolbarConfig<TRecord>;
@@ -65,4 +111,6 @@ export interface ChromeConfig<TRecord = any> {
 	rowClassName?: (record: TRecord, ctx: GridCtx<TRecord>) => string | undefined;
 	/** Fixed height of the grid body. Default: fill the parent. */
 	height?: number | string;
+	/** Row, header and column sizes. Default `DEFAULT_METRICS`. */
+	metrics?: MetricsInit;
 }

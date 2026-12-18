@@ -775,7 +775,7 @@
 
 .fg-head {
 	flex: none;
-	height: 36px;
+	height: var(--fg-head-height);
 	border-bottom: 1px solid var(--fg-border);
 	--fg-row-bg: var(--fg-head-bg);
 	background: var(--fg-head-bg);
@@ -901,7 +901,7 @@
 	bottom: 0;
 	z-index: var(--fg-z-head);
 	flex: none;
-	height: 36px;
+	height: var(--fg-foot-height);
 	margin-top: auto;
 	border-top: 1px solid var(--fg-border);
 }

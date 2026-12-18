@@ -3,6 +3,7 @@
  * references to removed properties, append new ones.
  */
 
+import type { ColumnWidthMetrics } from '../types/chrome';
 import {
 	AggregateKind,
 	CardSize,
@@ -16,7 +17,7 @@ import {
 import type { PropertySpec } from '../types/property';
 import type { ChartState, FilterGroup, FilterNode, GraphState, ViewInit, ViewProperty, ViewState } from '../types/view';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from './chart';
-import { defaultWidth } from './columns';
+import { DEFAULT_COLUMN_WIDTHS, defaultWidth } from './columns';
 import { emptyFilter, isFilterGroup } from './filter';
 import { defaultLinkKeys, graphColorProperties, graphLinkProperties } from './graph';
 
@@ -29,6 +30,8 @@ export function uid(prefix = 'id'): string {
 
 export interface NormalizeOptions {
 	frozenCount?: number;
+	/** Widths for columns the view does not size. Default `DEFAULT_COLUMN_WIDTHS`. */
+	columnWidths?: ColumnWidthMetrics;
 	frozenMax?: number;
 	rowHeight?: RowHeight;
 }
@@ -44,7 +47,8 @@ function pruneFilter(group: FilterGroup, keys: Set<string>): FilterGroup {
 
 export function normalizeProperties(
 	listed: Array<Partial<ViewProperty> & { key: string }> | undefined,
-	properties: PropertySpec[]
+	properties: PropertySpec[],
+	widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS
 ): ViewProperty[] {
 	const usable = properties.filter((p) => !p.hidden);
 	const byKey = new Map(usable.map((p) => [p.key, p]));
@@ -59,7 +63,7 @@ export function normalizeProperties(
 			...item,
 			key: item.key,
 			visible: property.primary ? true : (item.visible ?? true),
-			width: item.width ?? defaultWidth(property),
+			width: item.width ?? defaultWidth(property, widths),
 		});
 	}
 	// Properties the view does not know yet: appended, visible unless a list was given or defaultHidden.
@@ -68,7 +72,7 @@ export function normalizeProperties(
 		const entry: ViewProperty = {
 			key: property.key,
 			visible: property.primary ? true : !property.defaultHidden && !listed?.length,
-			width: defaultWidth(property),
+			width: defaultWidth(property, widths),
 		};
 		if (property.primary) out.unshift(entry);
 		else out.push(entry);
@@ -126,7 +130,7 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 		id: init.id,
 		name: init.name ?? 'View',
 		kind: VIEW_KINDS.includes(init.kind as ViewKind) ? (init.kind as ViewKind) : ViewKind.Grid,
-		properties: normalizeProperties(init.properties, properties),
+		properties: normalizeProperties(init.properties, properties, options.columnWidths),
 		filter: pruneFilter(init.filter ?? emptyFilter(), keys),
 		sorts: (init.sorts ?? []).filter((s) => keys.has(s.key)),
 		groupBy: groupBy && {

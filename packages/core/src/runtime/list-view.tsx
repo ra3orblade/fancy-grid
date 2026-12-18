@@ -11,10 +11,6 @@ import { DropZone, RecordDnd } from './dnd';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 
-const ROW_HEIGHT = 40;
-const GROUP_HEIGHT = 40;
-const ADD_HEIGHT = 36;
-
 export function ListView<TRecord = any>() {
 	const store = useGridStore<TRecord>();
 	const state = useStoreState(store);
@@ -30,7 +26,12 @@ export function ListView<TRecord = any>() {
 		getScrollElement: () => scrollerRef.current,
 		estimateSize: (i) => {
 			const kind = lines[i]!.kind;
-			return kind === LineKind.Record ? ROW_HEIGHT : kind === LineKind.AddRow ? ADD_HEIGHT : GROUP_HEIGHT;
+			const { metrics } = store;
+			return kind === LineKind.Record
+				? metrics.listRowHeight
+				: kind === LineKind.AddRow
+					? metrics.addRowHeight
+					: metrics.groupHeight;
 		},
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 10,

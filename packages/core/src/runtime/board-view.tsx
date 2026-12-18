@@ -26,12 +26,6 @@ import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import type { GridState, GridStore } from './store';
 
-/** Column width per card size. */
-export const BOARD_COLUMN_WIDTH: Record<CardSize, number> = {
-	[CardSize.Small]: 232,
-	[CardSize.Medium]: 272,
-	[CardSize.Large]: 328,
-};
 const GAP = 12;
 const PADDING = 16;
 const CARD_GAP = 8;
@@ -158,7 +152,7 @@ function Board<TRecord>({
 	const lines = store.lines;
 	const columns = store.layout.columns;
 	const size = view.card?.size ?? CardSize.Medium;
-	const columnWidth = BOARD_COLUMN_WIDTH[size];
+	const columnWidth = store.metrics.boardColumnWidth[size];
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
 	const scrollerRef = useRef<HTMLDivElement>(null);

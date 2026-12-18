@@ -25,6 +25,7 @@ import { EMPTY_GROUP } from '../engine/group';
 import type { Line, RecordLine } from '../engine/lines';
 import { rangeBounds } from '../engine/navigation';
 import { formatValue, getValue, resolveOptions } from '../engine/values';
+import type { GridMetrics } from '../types/chrome';
 import type { CellAddress } from '../types/context';
 import {
 	AggregateKind,
@@ -48,28 +49,16 @@ import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import type { EditingState, GridStore } from './store';
 
-const ROW_HEIGHTS: Record<RowHeight, number> = {
-	[RowHeight.Short]: 36,
-	[RowHeight.Medium]: 56,
-	[RowHeight.Tall]: 88,
-};
-export const HEAD_HEIGHT = 36;
-const GROUP_HEIGHT = 40;
-const FOOT_HEIGHT = 36;
-const ADD_HEIGHT = 36;
-export const GUTTER_WIDTH = 44;
-/** Trailing cell that holds the "add column" button. */
-export const TAIL_WIDTH = 48;
 const COL_OVERSCAN = 2;
 
-function lineHeight(line: Line, rowHeight: number): number {
+function lineHeight(line: Line, rowHeight: number, metrics: GridMetrics): number {
 	switch (line.kind) {
 		case LineKind.GroupHeader:
-			return GROUP_HEIGHT;
+			return metrics.groupHeight;
 		case LineKind.GroupFooter:
-			return FOOT_HEIGHT;
+			return metrics.footerHeight;
 		case LineKind.AddRow:
-			return ADD_HEIGHT;
+			return metrics.addRowHeight;
 		default:
 			return rowHeight;
 	}
@@ -256,7 +245,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 				transform: `translateY(${p.top}px)`,
 				width: p.width,
 				height: p.height,
-				minHeight: p.wrap ? ROW_HEIGHTS[RowHeight.Short] : undefined,
+				minHeight: p.wrap ? store.metrics.rowHeights[RowHeight.Short] : undefined,
 			}}
 			data-line={line.id}
 			data-index={p.index}
@@ -382,28 +371,29 @@ export function GridView<TRecord = any>() {
 	const bodyRef = useRef<HTMLDivElement>(null);
 
 	const hasGutter = (features.rowSelection.enabled && features.rowSelection.checkboxColumn) || features.rowReorder;
-	const gutter = hasGutter ? GUTTER_WIDTH : 0;
-	const tail = features.columnVisibility ? TAIL_WIDTH : 0;
+	const { metrics } = store;
+	const gutter = hasGutter ? metrics.gutterWidth : 0;
+	const tail = features.columnVisibility ? metrics.tailWidth : 0;
 	const width = gutter + layout.totalWidth + tail;
 	const wrap = features.wrap && view.wrap;
-	const rowHeight = ROW_HEIGHTS[features.rowHeight.enabled ? view.rowHeight : features.rowHeight.default];
+	const rowHeight = metrics.rowHeights[store.rowHeight];
 	const showFooter = store.canAggregate;
 
 	// ── Row virtualisation ──────────────────────────────────────────────
 	const virtualizer = useVirtualizer({
 		count: lines.length,
 		getScrollElement: () => scrollerRef.current,
-		estimateSize: (i) => lineHeight(lines[i]!, rowHeight),
+		estimateSize: (i) => lineHeight(lines[i]!, rowHeight, metrics),
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 8,
 		// Scroll offsets are measured from the body, which sits under the sticky header.
-		scrollPaddingStart: HEAD_HEIGHT,
-		scrollPaddingEnd: showFooter ? FOOT_HEIGHT : 0,
+		scrollPaddingStart: metrics.headerHeight,
+		scrollPaddingEnd: showFooter ? metrics.footerHeight : 0,
 	});
 	// Fixed heights change with the row-height setting; cached sizes must follow.
 	useLayoutEffect(() => {
 		virtualizer.measure();
-	}, [rowHeight, wrap, virtualizer]);
+	}, [rowHeight, wrap, metrics, virtualizer]);
 	const items = virtualizer.getVirtualItems();
 
 	// ── Column windowing ────────────────────────────────────────────────

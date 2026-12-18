@@ -2,35 +2,37 @@
  * Column geometry: widths, offsets, frozen split.
  */
 
+import type { ColumnWidthMetrics } from '../types/chrome';
 import { PropertyKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { ViewProperty } from '../types/view';
 
-export const WIDTH_MIN = 56;
-export const WIDTH_MAX = 1000;
-export const WIDTH_DEFAULT = 180;
-export const WIDTH_PRIMARY = 280;
+export const DEFAULT_COLUMN_WIDTHS: ColumnWidthMetrics = {
+	min: 56,
+	max: 1000,
+	default: 180,
+	primary: 280,
+	kinds: {
+		[PropertyKind.Checkbox]: 96,
+		[PropertyKind.Number]: 120,
+		[PropertyKind.Date]: 150,
+		[PropertyKind.LongText]: 260,
+	},
+};
 
-export function defaultWidth(property: PropertySpec): number {
+export function defaultWidth(property: PropertySpec, widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS): number {
 	if (property.width?.default) return property.width.default;
-	if (property.primary) return WIDTH_PRIMARY;
-	switch (property.kind) {
-		case PropertyKind.Checkbox:
-			return 96;
-		case PropertyKind.Number:
-			return 120;
-		case PropertyKind.Date:
-			return 150;
-		case PropertyKind.LongText:
-			return 260;
-		default:
-			return WIDTH_DEFAULT;
-	}
+	if (property.primary) return widths.primary;
+	return widths.kinds[property.kind] ?? widths.default;
 }
 
-export function clampWidth(width: number, property?: PropertySpec): number {
-	const min = property?.width?.min ?? WIDTH_MIN;
-	const max = property?.width?.max ?? WIDTH_MAX;
+export function clampWidth(
+	width: number,
+	property?: PropertySpec,
+	widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS
+): number {
+	const min = property?.width?.min ?? widths.min;
+	const max = property?.width?.max ?? widths.max;
 	return Math.round(Math.max(min, Math.min(max, width)));
 }
 
@@ -55,14 +57,15 @@ export interface ColumnsLayout<TRecord = any> {
 export function layoutColumns<TRecord>(
 	viewProperties: ViewProperty[],
 	properties: Map<string, PropertySpec<TRecord>>,
-	frozenCount: number
+	frozenCount: number,
+	widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS
 ): ColumnsLayout<TRecord> {
 	const columns: ColumnLayout<TRecord>[] = [];
 	let left = 0;
 	for (const view of viewProperties) {
 		const property = properties.get(view.key);
 		if (!property || property.hidden || !view.visible) continue;
-		const width = clampWidth(view.width, property);
+		const width = clampWidth(view.width, property, widths);
 		const index = columns.length;
 		columns.push({ key: view.key, property, view, index, width, left, frozen: index < frozenCount });
 		left += width;

@@ -12,12 +12,6 @@ import { DropZone, RecordDnd } from './dnd';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 
-/** Narrowest a card may get, per size. */
-export const CARD_MIN_WIDTH: Record<CardSize, number> = {
-	[CardSize.Small]: 180,
-	[CardSize.Medium]: 240,
-	[CardSize.Large]: 320,
-};
 const GAP = 12;
 const PADDING = 16;
 const LINE_HEIGHT = 40;
@@ -45,7 +39,7 @@ export function GalleryView<TRecord = any>() {
 		return () => observer?.disconnect();
 	}, []);
 
-	const perRow = cardsPerRow(width - PADDING * 2, CARD_MIN_WIDTH[size], GAP);
+	const perRow = cardsPerRow(width - PADDING * 2, store.metrics.galleryCardWidth[size], GAP);
 	const rows = useMemo(() => cardRows(lines, perRow), [lines, perRow]);
 	// Cards grow with what they show, so rows are measured rather than assumed.
 	const estimate = 72 + Math.min(columns.length, 6) * 24 + (cover ? 120 : 0);

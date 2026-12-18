@@ -13,8 +13,9 @@ import { BoardView } from './board-view';
 import { ChartView } from './chart-view';
 import { GalleryView } from './gallery-view';
 import { GridView } from './grid-view';
-import { StoreContext, useStoreState } from './hooks';
+import { StoreContext, useGridSelector, useStoreState } from './hooks';
 import { ListView } from './list-view';
+import { metricsTokens } from './metrics';
 import { GridStore, type StoreDeps, registerStore } from './store';
 import { FilterBar, Toolbar } from './toolbar';
 
@@ -108,22 +109,37 @@ export function FancyGrid<TRecord = any>({ config, className, style }: FancyGrid
 		});
 	}, [store, menu]);
 
-	const height = config.chrome?.height;
 	return (
 		<StoreContext.Provider value={store}>
-			<div
-				className={clsx('fg-root', config.chrome?.className, className)}
-				style={{
-					...(config.theme as CSSProperties | undefined),
-					...(height !== undefined ? { height } : null),
-					...style,
-				}}
-				data-fg-grid-id={config.id}
-			>
-				<Toolbar />
-				<FilterBar />
-				<ViewBody store={store} />
-			</div>
+			<GridRoot store={store} className={className} style={style} />
 		</StoreContext.Provider>
+	);
+}
+
+/** The root element; re-renders only when the tokens it writes change. */
+function GridRoot<TRecord>({
+	store,
+	className,
+	style,
+}: { store: GridStore<TRecord>; className?: string; style?: CSSProperties }) {
+	const rowHeight = useGridSelector((_, s) => s.rowHeight);
+	const { config, metrics } = store;
+	const height = config.chrome?.height;
+	const tokens = useMemo(() => metricsTokens(metrics, rowHeight), [metrics, rowHeight]);
+	return (
+		<div
+			className={clsx('fg-root', config.chrome?.className, className)}
+			style={{
+				...tokens,
+				...(config.theme as CSSProperties | undefined),
+				...(height !== undefined ? { height } : null),
+				...style,
+			}}
+			data-fg-grid-id={config.id}
+		>
+			<Toolbar />
+			<FilterBar />
+			<ViewBody store={store} />
+		</div>
 	);
 }
