@@ -157,6 +157,21 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		],
 		storage: { key: 'playground.tasks.views.v4' },
+		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
+		expansion: {
+			estimateHeight: () => 96,
+			render: (task, ctx) => (
+				<div className="task-detail">
+					<p>{task.notes || 'No notes.'}</p>
+					{task.blockedBy.length ? (
+						<p>
+							Blocked by:{' '}
+							{task.blockedBy.map((id) => (ctx.getRecord(id) as Task | undefined)?.name ?? id).join(', ')}
+						</p>
+					) : null}
+				</div>
+			),
+		},
 		// Host layouts: each appears in the layout picker under its own name.
 		custom: {
 			agenda: {

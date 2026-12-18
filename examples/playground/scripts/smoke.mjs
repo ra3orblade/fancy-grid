@@ -577,6 +577,46 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Rows open in place (views.expansion) ─────────────────────────────
+{
+	const page = await open('tasks');
+	await page.click('.fg-body > .fg-row[data-line] [data-primary] .fg-disclosure');
+	await page.waitForSelector('.fg-detail .task-detail');
+	const layout = await page.evaluate(() => {
+		const detail = document.querySelector('.fg-detail').getBoundingClientRect();
+		const rows = [...document.querySelectorAll('.fg-body > .fg-row')].map((r) => r.getBoundingClientRect());
+		const below = rows.filter((r) => r.top > detail.top).sort((x, y) => x.top - y.top)[0];
+		const above = rows.filter((r) => r.bottom <= detail.top + 1).sort((x, y) => y.bottom - x.bottom)[0];
+		return {
+			height: detail.height,
+			gapAbove: Math.round(detail.top - above.bottom),
+			gapBelow: Math.round(below.top - detail.bottom),
+		};
+	});
+	expect('expansion: the detail is measured', layout.height, (h) => h > 20);
+	expect('expansion: the detail sits between its row and the next', [layout.gapAbove, layout.gapBelow], [0, 0]);
+	// Alt+← on the open row closes it.
+	await page.click('.fg-body > .fg-row[aria-expanded="true"] [data-key="points"]');
+	await page.keyboard.down('Alt');
+	await page.keyboard.press('ArrowLeft');
+	await page.keyboard.up('Alt');
+	await sleep(150);
+	expect('expansion: Alt+← closes the row', await page.$$eval('.fg-detail', (l) => l.length), 0);
+	await page.close();
+}
+{
+	const page = await open('inbox');
+	await page.click('.fg-list-row .fg-disclosure');
+	await sleep(200);
+	const subjects = await page.$$eval('.fg-list-row .message-subject', (l) => l.slice(0, 3).map((e) => e.textContent));
+	expect(
+		'expansion: a thread shows its replies under it',
+		subjects.slice(1).every((s) => s.startsWith('Re: ')),
+		true
+	);
+	await page.close();
+}
+
 // ── Native drag across the grid's edge (onRecordDragStart, onRecordDrop) ──
 {
 	const page = await open('inbox');

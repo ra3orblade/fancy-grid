@@ -22,6 +22,8 @@ export const DEFAULT_METRICS: GridMetrics = {
 	boardColumnWidth: { [CardSize.Small]: 232, [CardSize.Medium]: 272, [CardSize.Large]: 328 },
 	galleryCardWidth: { [CardSize.Small]: 180, [CardSize.Medium]: 240, [CardSize.Large]: 320 },
 	fallbackHeight: 480,
+	detailHeight: 120,
+	indentWidth: 20,
 };
 
 export function resolveMetrics(init: MetricsInit = {}): GridMetrics {
@@ -51,5 +53,6 @@ export function metricsTokens(m: GridMetrics, rowHeight: RowHeight): CSSProperti
 		'--fg-foot-height': `${m.footerHeight}px`,
 		'--fg-add-height': `${m.addRowHeight}px`,
 		'--fg-fallback-height': `${m.fallbackHeight}px`,
+		'--fg-indent': `${m.indentWidth}px`,
 	} as CSSProperties;
 }

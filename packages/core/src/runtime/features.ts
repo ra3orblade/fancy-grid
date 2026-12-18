@@ -28,6 +28,7 @@ export interface ResolvedFeatures {
 	stickyHeader: boolean;
 	rowSelection: { enabled: boolean; mode: SelectionMode; checkboxColumn: boolean };
 	rowReorder: boolean;
+	rowExpansion: boolean;
 	externalDrag: { enabled: boolean; modifier: DragModifier; accept: string[] | undefined };
 	cellNavigation: boolean;
 	rangeSelection: boolean;
@@ -131,6 +132,7 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 			checkboxColumn: selection.checkboxColumn ?? true,
 		},
 		rowReorder: drag && on(f.rowReorder),
+		rowExpansion: on(f.rowExpansion),
 		externalDrag: {
 			enabled: on(f.externalDrag),
 			modifier: externalDrag.modifier ?? DragModifier.Alt,

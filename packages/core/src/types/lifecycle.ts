@@ -72,6 +72,8 @@ export interface KeyboardDefaults {
 	selectAll?: boolean;
 	/** After committing with Enter, move to the cell below. Default true. */
 	enterMovesDown?: boolean;
+	/** Alt+→ opens an expandable row, Alt+← closes it or goes to the parent row. Default true. */
+	altArrowToExpand?: boolean;
 }
 
 export interface KeyboardConfig<TRecord = any> {

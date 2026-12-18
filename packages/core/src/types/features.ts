@@ -135,6 +135,8 @@ export interface FeaturesConfig {
 	stickyHeader?: Feature;
 	rowSelection?: Feature<RowSelectionOptions>;
 	rowReorder?: Feature;
+	/** Rows that open in place, when `views.expansion` says how. Default on. */
+	rowExpansion?: Feature;
 	/** Native drags of records out of the grid and drops into it, for the lifecycle hooks that handle them. Default on. */
 	externalDrag?: Feature<ExternalDragOptions>;
 	cellNavigation?: Feature;

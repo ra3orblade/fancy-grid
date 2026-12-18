@@ -46,6 +46,7 @@ import { Tag, renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf } from './cells/util';
 import { DropZone, useDrag } from './drag';
+import { DetailRow, RowTree } from './expansion';
 import { FilterRow } from './filter-row';
 import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
@@ -231,6 +232,7 @@ function Cell<TRecord>({
 			data-wrap={wrap || undefined}
 			data-primary={property.primary || undefined}
 		>
+			{property.primary ? <RowTree store={store} line={line} /> : null}
 			{content ??
 				(active && editable && property.placeholder ? (
 					<span className="fg-placeholder">{property.placeholder}</span>
@@ -317,6 +319,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			aria-rowindex={line.recordIndex + 2}
 			aria-selected={p.selected || undefined}
 			aria-current={p.current || undefined}
+			aria-expanded={line.expanded}
 			className={clsx('fg-row', p.className)}
 			style={{
 				transform: `translateY(${p.top}px)`,
@@ -345,7 +348,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 							<Glyph icons={store.config.icons} name={GridIcon.DragHandle} size={14} weight="bold" />
 						</span>
 					) : null}
-					{rowSelection.enabled && rowSelection.checkboxColumn ? (
+					{rowSelection.enabled && rowSelection.checkboxColumn && !line.depth ? (
 						<span
 							role="checkbox"
 							aria-checked={p.selected}
@@ -497,7 +500,12 @@ export function GridView<TRecord = any>() {
 	const virtualizer = useVirtualizer({
 		...scroll.options,
 		count: lines.length,
-		estimateSize: (i) => lineHeight(lines[i]!, rowHeight, metrics),
+		estimateSize: (i) => {
+			const line = lines[i]!;
+			return line.kind === LineKind.Detail
+				? (store.config.views?.expansion?.estimateHeight?.(line.record) ?? metrics.detailHeight)
+				: lineHeight(line, rowHeight, metrics);
+		},
 		getItemKey: (i) => lines[i]!.id,
 		overscan: 8,
 		// Scroll offsets are measured from the body, which sits under the sticky header (and filter row).
@@ -894,6 +902,20 @@ export function GridView<TRecord = any>() {
 													<span className="fg-group-count">{line.group.count}</span>
 												</button>
 											</DropZone>
+										);
+									}
+
+									if (line.kind === LineKind.Detail) {
+										return (
+											<DetailRow
+												key={line.id}
+												store={store}
+												line={line}
+												index={item.index}
+												measure={virtualizer.measureElement}
+												style={{ transform: style.transform, width }}
+												width={viewport.width}
+											/>
 										);
 									}
 

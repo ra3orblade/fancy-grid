@@ -8,6 +8,7 @@ import { type CSSProperties, useId, useLayoutEffect, useMemo, useRef } from 'rea
 import { InsertPlacement, LineKind } from '../types/enums';
 import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, useViewWiring } from './cards';
 import { DropZone, useDrag } from './drag';
+import { DetailRow } from './expansion';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
 import { useNativeDrag } from './native-drag';
@@ -38,6 +39,8 @@ export function ListView<TRecord = any>() {
 		estimateSize: (i) => {
 			const line = lines[i]!;
 			const { metrics } = store;
+			if (line.kind === LineKind.Detail)
+				return store.config.views?.expansion?.estimateHeight?.(line.record) ?? metrics.detailHeight;
 			return line.kind === LineKind.Record
 				? (host?.estimateHeight?.(line.record) ?? metrics.listRowHeight)
 				: line.kind === LineKind.AddRow
@@ -123,6 +126,18 @@ export function ListView<TRecord = any>() {
 											render={host?.render}
 											measure={measured ? virtualizer.measureElement : undefined}
 											index={item.index}
+										/>
+									);
+								}
+								if (line.kind === LineKind.Detail) {
+									return (
+										<DetailRow
+											key={line.id}
+											store={store}
+											line={line}
+											index={item.index}
+											measure={virtualizer.measureElement}
+											style={{ transform: style.transform }}
 										/>
 									);
 								}

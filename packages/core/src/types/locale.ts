@@ -166,6 +166,8 @@ export const defaultLocale = {
 	[`groupOrder.${GroupOrder.CountAsc}`]: 'Fewest first',
 	[`groupOrder.${GroupOrder.CountDesc}`]: 'Most first',
 	groupDateBucket: 'Group dates by',
+	expandRow: 'Expand',
+	collapseRow: 'Collapse',
 	groupOrderBy: 'Order groups',
 	[`cardSize.${CardSize.Small}`]: 'Small',
 	[`cardSize.${CardSize.Medium}`]: 'Medium',

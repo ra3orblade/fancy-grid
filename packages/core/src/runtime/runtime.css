@@ -1474,6 +1474,45 @@
 	box-shadow: inset 0 0 0 1.5px var(--fg-accent);
 }
 
+/* Rows open in place (views.expansion): indent per level, disclosure in the last slot. */
+.fg-tree {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	width: calc(var(--fg-indent) * (var(--fg-depth) + 1));
+}
+
+.fg-disclosure {
+	display: grid;
+	place-items: center;
+	width: var(--fg-indent);
+	height: var(--fg-indent);
+	padding: 0;
+	border: 0;
+	border-radius: var(--fg-radius);
+	background: none;
+	color: var(--fg-muted-fg);
+	cursor: pointer;
+}
+
+.fg-disclosure:hover {
+	background: var(--fg-control-hover-bg);
+	color: var(--fg-fg);
+}
+
+.fg-body > .fg-row.fg-detail {
+	display: block;
+	background: var(--fg-group-bg);
+}
+
+.fg-detail-body {
+	position: sticky;
+	left: 0;
+	max-width: 100%;
+	padding: 12px var(--fg-cell-padding-x);
+	overflow: hidden;
+}
+
 /* Native drops (lifecycle.onRecordDrop / onExternalDrop): the record, group or view they would land on. */
 .fg-row[data-drop-target],
 .fg-card[data-drop-target],

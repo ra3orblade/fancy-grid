@@ -12,7 +12,7 @@ import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } f
 import { defaultsFromFilter, filterRowCondition, filterRowRule, setFilterRowValue } from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
 import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
-import { type Line, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
+import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
 import { moveIds, nextHeaderSort } from '../engine/sort';
@@ -41,7 +41,15 @@ import type { GridConfig } from '../types/grid-config';
 import { type LocaleStrings, defaultLocale } from '../types/locale';
 import type { PropertySpec } from '../types/property';
 import type { AggregateRequest, GridQuery, GroupInfo, InsertPosition, RecordPatch, SourceEvent } from '../types/source';
-import type { FilterGroup, GroupByState, SortRule, ViewInit, ViewProperty, ViewState } from '../types/view';
+import type {
+	ExpansionConfig,
+	FilterGroup,
+	GroupByState,
+	SortRule,
+	ViewInit,
+	ViewProperty,
+	ViewState,
+} from '../types/view';
 import { cellMenuOf, editorKindOf, isInteractive } from './cells/util';
 import { type GridCapabilities, type ResolvedFeatures, resolveFeatures } from './features';
 import { resolveMetrics } from './metrics';
@@ -402,13 +410,14 @@ export class GridStore<TRecord = any> {
 			groups: GroupInfo[] | null,
 			collapsed: string[] | undefined,
 			addRow: boolean,
-			footers: boolean
+			footers: boolean,
+			expansion: LineExpansion<TRecord> | undefined
 		): Line<TRecord>[] => {
 			const getId = this.adapter.getId;
 			const byGroup = groups ? new Map(Object.entries(buckets).map(([id, b]) => [id, b.records])) : undefined;
 			const built = groups
-				? buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers })
-				: buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow });
+				? buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers, expansion })
+				: buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow, expansion });
 			// Unchanged lines keep their objects, so only the rows of changed records draw again.
 			this.lastLines = keepLines(this.lastLines, built);
 			return this.lastLines;
@@ -423,9 +432,59 @@ export class GridStore<TRecord = any> {
 			s.groups,
 			this.view.groupBy?.collapsed,
 			this.canCreate,
-			this.features.aggregates && this.features.grouping.footers && this.view.kind === ViewKind.Grid
+			this.features.aggregates && this.features.grouping.footers && this.view.kind === ViewKind.Grid,
+			this.expansionMemo(this.config.views?.expansion, this.view.expanded, this.canExpandRows)
 		);
 	}
+
+	/** Rows open in place: the feature is on, the config says how, and the layout draws rows. */
+	get canExpandRows(): boolean {
+		const config = this.config.views?.expansion;
+		return (
+			this.features.rowExpansion &&
+			!!(config?.render || config?.getChildren) &&
+			(this.view.kind === ViewKind.Grid || this.view.kind === ViewKind.List)
+		);
+	}
+
+	private expansionMemo = memo(
+		(
+			config: ExpansionConfig<TRecord> | undefined,
+			expanded: string[] | undefined,
+			enabled: boolean
+		): LineExpansion<TRecord> | undefined => {
+			if (!enabled || !config) return undefined;
+			const { render, getChildren, canExpand } = config;
+			const children = getChildren && ((record: TRecord) => getChildren(record, this.ctx));
+			return {
+				expanded: new Set(expanded ?? []),
+				detail: !!render,
+				children,
+				canExpand: canExpand
+					? (record) => canExpand(record, this.ctx)
+					: render
+						? () => true
+						: (record) => children!(record).length > 0,
+			};
+		}
+	);
+
+	/** Shown only as a child row (`views.expansion.getChildren`). */
+	isChildRecord(recordId: string): boolean {
+		return !!this.lineIndexMemo(this.lines).firstOfRecord.get(recordId)?.depth;
+	}
+
+	isExpanded = (recordId: string): boolean => !!this.view.expanded?.includes(recordId);
+
+	/** Open or close a record in place; `open` omitted toggles. */
+	toggleExpanded = (recordId: string, open?: boolean): void => {
+		if (!this.canExpandRows) return;
+		const expanded = this.view.expanded ?? [];
+		const isOpen = expanded.includes(recordId);
+		const next = open ?? !isOpen;
+		if (next === isOpen) return;
+		this.updateView({ expanded: next ? [...expanded, recordId] : expanded.filter((id) => id !== recordId) });
+	};
 
 	private navMemo = memo(
 		(lines: Line<TRecord>[], layout: ColumnsLayout<TRecord>): NavGrid => ({
@@ -534,6 +593,8 @@ export class GridStore<TRecord = any> {
 		const property = this.propMap.get(key);
 		if (!property || !this.features.editing || !this.adapter.update) return false;
 		if (editorKindOf(property, this.config.menus) === EditorKind.None) return false;
+		// Child rows are the host's to show, not the source's to write.
+		if (this.isChildRecord(this.adapter.getId(record))) return false;
 		const ro = property.readonly;
 		return !(typeof ro === 'function' ? (ro as (r: TRecord) => boolean)(record) : ro);
 	};

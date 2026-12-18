@@ -270,7 +270,8 @@ function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndPr
  */
 function useRecordDnd<TRecord>(store: GridStore<TRecord>, line: RecordLine<TRecord>): RecordDrag {
 	const element = useRef<HTMLElement | null>(null);
-	const disabled = !store.canReorder;
+	// Child rows belong to their parent; they do not move on their own.
+	const disabled = !store.canReorder || !!line.depth;
 	const drag = useDraggable({ id: line.id, disabled });
 	const drop = useDroppable({
 		id: line.id,

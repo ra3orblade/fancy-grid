@@ -128,6 +128,29 @@ export function handleGridKeyDown<TRecord>(store: GridStore<TRecord>, e: Keyboar
 	if (!features.cellNavigation) return;
 	const active = state.activeCell;
 
+	// Alt+→ / Alt+←: open a row in place, close it, or go up to the parent row.
+	if (
+		e.altKey &&
+		!mod &&
+		(e.key === 'ArrowRight' || e.key === 'ArrowLeft') &&
+		d.altArrowToExpand !== false &&
+		active &&
+		store.canExpandRows
+	) {
+		const line = store.lineOf(active);
+		if (!line) return;
+		done();
+		if (e.key === 'ArrowRight') {
+			if (line.expanded === false) store.toggleExpanded(line.recordId, true);
+		} else if (line.expanded) {
+			store.toggleExpanded(line.recordId, false);
+		} else if (line.parentId) {
+			const parent = store.lineOf({ recordId: line.parentId });
+			if (parent) store.setActiveCell({ recordId: parent.recordId, key: active.key, lineId: parent.id });
+		}
+		return;
+	}
+
 	const arrow = ARROWS[e.key];
 	if (arrow && d.arrowNavigation !== false) {
 		done();

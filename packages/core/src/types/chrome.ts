@@ -101,6 +101,10 @@ export interface GridMetrics {
 	 * layouts that cannot grow with their content (board, chart, graph, custom).
 	 */
 	fallbackHeight: number;
+	/** Height assumed for an expanded row's detail before it is measured (`views.expansion`). */
+	detailHeight: number;
+	/** Indent per level of child rows (`views.expansion.getChildren`). */
+	indentWidth: number;
 }
 
 /** `chrome.metrics`: any subset; nested records merge with the defaults key by key. */

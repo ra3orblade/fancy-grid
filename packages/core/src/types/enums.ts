@@ -238,6 +238,8 @@ export enum LineKind {
 	GroupHeader = 'groupHeader',
 	GroupFooter = 'groupFooter',
 	AddRow = 'addRow',
+	/** The panel under an expanded record (`views.expansion.render`). */
+	Detail = 'detail',
 }
 
 export enum ToolbarItemKind {

@@ -36,6 +36,21 @@ views: {
 
 `views.list.render` draws the content of list rows, `views.cards.render` the content of board and gallery cards. The grid keeps everything around it: selection and its checkbox, the active row and keyboard navigation, drag and drop, and the open button. Drawn rows are measured after paint; `estimateHeight` is what the virtualiser assumes before that. See `inbox.config.tsx`.
 
+## Rows that open in place
+
+```tsx
+views: {
+	expansion: {
+		render: (run) => <StepLog run={run} />,
+		estimateHeight: (run) => 40 + run.steps.length * 24,
+		getChildren: (thread) => thread.replies,
+		canExpand: (thread) => thread.replies.length > 0,
+	},
+}
+```
+
+In the grid and list layouts a disclosure at the start of the primary cell (or list row) opens a record in place: `render` draws a panel under it, measured after paint, and `getChildren` adds indented rows of the same columns. Child rows are read-only and do not move or get a checkbox; they have no grouping, sorting or filtering of their own. Alt+→ opens the row under the cursor, Alt+← closes it or goes up to the parent (`keyboard.defaults.altArrowToExpand`). The open ids are `ViewState.expanded`, so they persist with the view. `metrics.detailHeight` and `metrics.indentWidth` (`--fg-indent`) size it; `features.rowExpansion: false` turns it off.
+
 ## Master/detail
 
 ```tsx

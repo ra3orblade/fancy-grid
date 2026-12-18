@@ -125,6 +125,8 @@ export interface ViewState {
 	filterRow?: boolean;
 	/** Record ids in manual order; applied only while `sorts` is empty. */
 	manualOrder?: string[];
+	/** Ids of the records opened in place (`views.expansion`). */
+	expanded?: string[];
 	card?: CardState;
 	/** `ViewKind.Custom`: which of `views.custom` draws the view. Unset: the first. */
 	customId?: string;
@@ -174,6 +176,27 @@ export interface RecordViewConfig<TRecord = any> {
 	estimateHeight?: (record: TRecord) => number;
 }
 
+/**
+ * Rows that open in place, in the grid and list layouts
+ * (`features.rowExpansion`): a detail panel under the row, child rows of the
+ * same columns, or both. The expanded ids are `ViewState.expanded`.
+ */
+export interface ExpansionConfig<TRecord = any> {
+	/** Drawn under an expanded row, across the view. */
+	render?: (record: TRecord, ctx: GridCtx<TRecord>) => ReactNode;
+	/** Height to assume for the panel before it is measured. Default `metrics.detailHeight`. */
+	estimateHeight?: (record: TRecord) => number;
+	/**
+	 * Records drawn as indented, read-only rows of the same columns under an
+	 * expanded row (a thread's messages). They have no grouping, sorting or
+	 * filtering of their own. Pass a new config, or call `ctx.refresh()`, when
+	 * children loaded later should show.
+	 */
+	getChildren?: (record: TRecord, ctx: GridCtx<TRecord>) => TRecord[];
+	/** Which records can expand. Default: every record with `render`, else those with children. */
+	canExpand?: (record: TRecord, ctx: GridCtx<TRecord>) => boolean;
+}
+
 /** Developer-side options of the chart layout. */
 export interface ChartViewConfig<TRecord = any> {
 	/** Makes `ChartKind.Custom` available: charts of that kind render through it. */
@@ -199,6 +222,8 @@ export interface GraphViewConfig {
 export interface ViewsConfig<TRecord = any> {
 	/** List rows drawn by the host. */
 	list?: RecordViewConfig<TRecord>;
+	/** Rows that open in place (grid and list). */
+	expansion?: ExpansionConfig<TRecord>;
 	/** Board and gallery cards drawn by the host. */
 	cards?: RecordViewConfig<TRecord>;
 	chart?: ChartViewConfig<TRecord>;

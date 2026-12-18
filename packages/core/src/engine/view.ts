@@ -161,6 +161,7 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 		wrap: init.wrap ?? false,
 		filterRow: init.filterRow,
 		manualOrder: init.manualOrder,
+		expanded: init.expanded,
 		customId: init.customId,
 		card: {
 			size: CARD_SIZES.includes(init.card?.size as CardSize) ? (init.card!.size as CardSize) : CardSize.Medium,

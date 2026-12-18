@@ -40,6 +40,21 @@ const messages: Message[] = Array.from({ length: 120 }, (_, i) => ({
 	flagged: i % 5 === 0,
 }));
 
+const replies = new Map(
+	messages
+		.filter((_, i) => i % 4 === 0)
+		.map((m) => [
+			m.id,
+			[1, 2].map((n) => ({
+				...m,
+				id: `${m.id}-re${n}`,
+				subject: `Re: ${m.subject}`,
+				from: people[(n + 1) % people.length]!.name,
+				flagged: false,
+			})),
+		])
+);
+
 export const inboxGrid = defineGrid<Message>({
 	id: 'inbox',
 	description: 'views.list.render and views.cards.render: rows and cards drawn by the host.',
@@ -52,6 +67,8 @@ export const inboxGrid = defineGrid<Message>({
 	],
 	source: { kind: SourceKind.Memory, records: messages, getId: (m) => m.id },
 	views: {
+		// Every fourth message is a thread: its replies open under it, drawn by views.list.render too.
+		expansion: { getChildren: (m) => replies.get(m.id) ?? [] },
 		list: {
 			estimateHeight: () => 76,
 			render: (m, _ctx, { active }) => (

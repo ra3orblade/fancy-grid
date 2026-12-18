@@ -29,6 +29,7 @@ import { renderCellDisplay } from './cells/display';
 import { renderCellEditor } from './cells/editor';
 import { cellDomId, editorKindOf, isEditor } from './cells/util';
 import { useDrag } from './drag';
+import { RowTree } from './expansion';
 import { groupLabel } from './grid-view';
 import { Glyph } from './icons';
 import type { EditingState, GridStore } from './store';
@@ -149,6 +150,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			aria-rowindex={line.recordIndex + 1}
 			aria-selected={p.selected || undefined}
 			aria-current={p.current || undefined}
+			aria-expanded={line.expanded}
 			className={clsx('fg-card', p.className)}
 			style={p.style}
 			data-line={line.id}
@@ -165,7 +167,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 					{src ? <img src={src} alt="" loading="lazy" draggable={false} /> : null}
 				</div>
 			) : null}
-			{rowSelection.enabled && rowSelection.checkboxColumn ? (
+			{rowSelection.enabled && rowSelection.checkboxColumn && !line.depth ? (
 				<span
 					role="checkbox"
 					aria-checked={p.selected}
@@ -183,15 +185,19 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 				</span>
 			) : null}
 			{p.render ? (
-				<div
-					className="fg-card-content"
-					role="gridcell"
-					id={activeColumn ? cellDomId(p.idPrefix, line.recordIndex, activeColumn.index) : undefined}
-				>
-					{p.render(line.record, store.ctx, { selected: p.selected, active: p.activeKey !== null })}
-				</div>
+				<>
+					<RowTree store={store} line={line} />
+					<div
+						className="fg-card-content"
+						role="gridcell"
+						id={activeColumn ? cellDomId(p.idPrefix, line.recordIndex, activeColumn.index) : undefined}
+					>
+						{p.render(line.record, store.ctx, { selected: p.selected, active: p.activeKey !== null })}
+					</div>
+				</>
 			) : (
 				<>
+					<RowTree store={store} line={line} />
 					<div className="fg-card-title">{titleColumn ? field(titleColumn, true) : null}</div>
 					<div className="fg-card-fields">{columns.map((c) => (c === titleColumn ? null : field(c)))}</div>
 				</>

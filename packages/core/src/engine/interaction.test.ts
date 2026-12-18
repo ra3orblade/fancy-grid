@@ -281,6 +281,7 @@ describe('view', () => {
 			wrap: true,
 			filterRow: true,
 			manualOrder: ['b', 'a'],
+			expanded: ['a'],
 			card: { size: CardSize.Large, coverKey: undefined as never },
 			customId: 'timeline',
 			chart: base.chart!,

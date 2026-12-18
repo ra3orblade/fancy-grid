@@ -197,6 +197,11 @@
 	font-size: 24px;
 }
 
+/* Example 1: the detail under an expanded task. */
+.task-detail p {
+	margin: 0 0 4px;
+}
+
 /* Example 8: host-drawn inbox rows and cards. */
 .message {
 	padding: 10px 0;
