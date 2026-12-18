@@ -1,10 +1,13 @@
 /**
- * Example 8 — host-drawn records: `views.list.render` draws three-line
- * inbox rows and `views.cards.render` draws gallery cards. Selection,
- * focus, drag and keys stay with the grid; rows are measured after paint.
+ * Example 8 — a master/detail inbox. `views.list.render` draws three-line
+ * rows and `views.cards.render` gallery cards; selection, focus, drag and
+ * keys stay with the grid, and rows are measured after paint. A click or
+ * the arrow keys make a message current (`RowOpenTrigger.RowClick`), and
+ * `onCurrentRecordChange` shows it in the pane beside the list.
  */
 
-import { PropertyKind, SourceKind, ViewKind, defineGrid } from '@react-fancy-grid/core';
+import { PropertyKind, RowOpenTrigger, SourceKind, ViewKind, defineGrid } from '@react-fancy-grid/core';
+import { type ReactNode, useSyncExternalStore } from 'react';
 import { people } from './data';
 
 interface Message {
@@ -75,5 +78,47 @@ export const inboxGrid = defineGrid<Message>({
 			{ id: 'cards', name: 'Cards', kind: ViewKind.Gallery },
 		],
 	},
-	features: { rowReorder: false },
+	features: { rowReorder: false, rowOpen: { trigger: RowOpenTrigger.RowClick } },
+	lifecycle: { onCurrentRecordChange: (id) => current.set(id) },
 });
+
+/** The open message, outside React so the grid's config stays one object. */
+const current = (() => {
+	let id: string | null = null;
+	const listeners = new Set<() => void>();
+	return {
+		get: () => id,
+		set: (next: string | null) => {
+			id = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe: (listener: () => void) => {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+	};
+})();
+
+export function InboxPage({ children }: { children: ReactNode }) {
+	const id = useSyncExternalStore(current.subscribe, current.get);
+	const message = messages.find((m) => m.id === id);
+	return (
+		<div className="inbox-page">
+			{children}
+			<aside className="inbox-detail" aria-label="Message">
+				{message ? (
+					<>
+						<h2>{message.subject}</h2>
+						<p className="message-head">
+							<b>{message.from}</b>
+							<time>{message.date}</time>
+						</p>
+						<p>{message.snippet}</p>
+					</>
+				) : (
+					<p className="inbox-empty">Select a message</p>
+				)}
+			</aside>
+		</div>
+	);
+}

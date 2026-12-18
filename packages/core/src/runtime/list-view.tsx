@@ -111,6 +111,7 @@ export function ListView<TRecord = any>() {
 											activeKey={isActive ? state.activeCell!.key : null}
 											editing={state.editing?.cell.lineId === line.id ? state.editing : null}
 											selected={selected.has(line.recordId)}
+											current={line.recordId === store.currentRecordId}
 											className={`fg-row fg-list-row ${rowClassName?.(line.record, store.ctx) ?? ''}`}
 											style={style}
 											dragging={dnd.ids.includes(line.recordId)}

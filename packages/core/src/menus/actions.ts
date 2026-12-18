@@ -257,7 +257,7 @@ export const rowContextMenu = actionMenu<RowData>(
 	({ grid, recordId }) => {
 		const ids = grid.selection.includes(recordId) ? grid.selection : [recordId];
 		const items: ActionItem[] = [];
-		if (grid.config.lifecycle?.onRecordOpen && ids.length === 1) {
+		if (storeOf(grid).canOpen && ids.length === 1) {
 			items.push({
 				id: 'open',
 				name: grid.t('open'),

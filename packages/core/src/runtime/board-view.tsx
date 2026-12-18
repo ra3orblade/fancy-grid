@@ -126,6 +126,7 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 										activeKey={isActive ? state.activeCell!.key : null}
 										editing={state.editing?.cell.lineId === line.id ? state.editing : null}
 										selected={p.selected.has(line.recordId)}
+										current={line.recordId === store.currentRecordId}
 										className={rowClassName?.(line.record, store.ctx)}
 										dragging={p.dnd.ids.includes(line.recordId)}
 										drop={dropHere?.lineId === line.id ? dropHere.edge : undefined}

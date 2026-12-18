@@ -563,6 +563,14 @@ for (const [example, settle] of [
 		await page.$$eval('.fg-list-row[data-active] .message', (l) => l.length),
 		1
 	);
+	const pane = () => page.$eval('.inbox-detail h2', (h) => h.textContent).catch(() => null);
+	const currentSubject = () =>
+		page.$eval('.fg-list-row[aria-current="true"] .message-subject', (el) => el.textContent.replace('●', ''));
+	expect('inbox: the current row is the open message', await pane(), await currentSubject());
+	await page.keyboard.press('ArrowDown');
+	await sleep(100);
+	expect('inbox: arrows change the open message', await pane(), await currentSubject());
+	expect('inbox: one current row', await page.$$eval('.fg-list-row[data-current]', (l) => l.length), 1);
 	await page.click('.fg-tab:not([data-active])');
 	await page.waitForSelector('.fg-gallery .fg-card');
 	expect('inbox: gallery cards are drawn by the host', !!(await page.$('.fg-gallery .fg-card .message-card')), true);

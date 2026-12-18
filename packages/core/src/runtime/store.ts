@@ -72,6 +72,8 @@ export interface GridState<TRecord = any> {
 	loading: boolean;
 	error: unknown;
 	selection: string[];
+	/** The current record when `GridConfig.currentRecordId` does not control it. */
+	currentRecordId: string | null;
 	activeCell: CellAddress | null;
 	range: CellRange | null;
 	editing: EditingState | null;
@@ -182,6 +184,7 @@ export class GridStore<TRecord = any> {
 			loading: false,
 			error: null,
 			selection: [],
+			currentRecordId: null,
 			activeCell: null,
 			range: null,
 			editing: null,
@@ -311,6 +314,16 @@ export class GridStore<TRecord = any> {
 		}
 		if (reload) this.reload();
 		else this.set({});
+		// A record made current from outside (a link, a search) is brought into view.
+		const current = config.currentRecordId;
+		if (current && current !== prev.currentRecordId) this.revealRecord(current);
+	}
+
+	/** Scroll a loaded record into view without moving the cursor. */
+	revealRecord(id: string): void {
+		const line = this.lineOf({ recordId: id });
+		const key = this.layout.columns[0]?.key;
+		if (line && key) this.scrollHandler?.({ recordId: id, key, lineId: line.id });
 	}
 
 	private makeAdapter(): SourceAdapter<TRecord> {
@@ -1331,15 +1344,39 @@ export class GridStore<TRecord = any> {
 		void run();
 	};
 
-	/** A plain click on a row or card opens its record (`RowOpenTrigger.RowClick`). */
-	get opensOnClick(): boolean {
-		const { rowOpen } = this.features;
-		return rowOpen.enabled && rowOpen.trigger === RowOpenTrigger.RowClick && !!this.config.lifecycle?.onRecordOpen;
+	/** Opening a record does something: the host opens it, or follows the current record. */
+	get canOpen(): boolean {
+		const { config } = this;
+		return (
+			this.features.rowOpen.enabled &&
+			(!!config.lifecycle?.onRecordOpen ||
+				!!config.lifecycle?.onCurrentRecordChange ||
+				config.currentRecordId !== undefined)
+		);
 	}
 
+	/** A plain click on a row or card opens its record (`RowOpenTrigger.RowClick`). */
+	get opensOnClick(): boolean {
+		return this.canOpen && this.features.rowOpen.trigger === RowOpenTrigger.RowClick;
+	}
+
+	/** Opening makes the record current, then hands it to `onRecordOpen`. */
 	openRecord = (id: string): void => {
 		const record = this.getRecord(id);
-		if (record) this.config.lifecycle?.onRecordOpen?.(record, this.ctx);
+		if (!record) return;
+		this.setCurrentRecord(id);
+		this.config.lifecycle?.onRecordOpen?.(record, this.ctx);
+	};
+
+	get currentRecordId(): string | null {
+		const controlled = this.config.currentRecordId;
+		return controlled !== undefined ? controlled : this.state.currentRecordId;
+	}
+
+	setCurrentRecord = (id: string | null): void => {
+		if (id === this.currentRecordId) return;
+		if (this.config.currentRecordId === undefined) this.set({ currentRecordId: id });
+		this.config.lifecycle?.onCurrentRecordChange?.(id, this.ctx);
 	};
 
 	// ── Selection / focus / editing ─────────────────────────────────────
@@ -1391,6 +1428,8 @@ export class GridStore<TRecord = any> {
 		if (!to) return false;
 		const moved = !from || to.lineId !== this.state.activeCell?.lineId || to.key !== this.state.activeCell?.key;
 		this.setActiveCell(to);
+		// Master/detail: the record beside the grid follows the keyboard from row to row.
+		if (this.opensOnClick) this.setCurrentRecord(to.recordId);
 		return moved;
 	}
 
@@ -1485,6 +1524,9 @@ export class GridStore<TRecord = any> {
 			get selection() {
 				return store.state.selection;
 			},
+			get currentRecordId() {
+				return store.currentRecordId;
+			},
 			get activeCell() {
 				return store.state.activeCell;
 			},
@@ -1545,6 +1587,7 @@ export class GridStore<TRecord = any> {
 			loadMore: store.loadMore,
 			openRecord: store.openRecord,
 			setSelection: store.setSelection,
+			setCurrentRecord: store.setCurrentRecord,
 			setActiveCell: store.setActiveCell,
 			setRange: store.setRange,
 			startEdit: store.startEdit,

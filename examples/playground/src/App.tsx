@@ -4,7 +4,7 @@ import { customGrid } from './examples/custom.config';
 import customSource from './examples/custom.config.tsx?raw';
 import { EmbeddedPage, embeddedGrid } from './examples/embedded.config';
 import embeddedSource from './examples/embedded.config.tsx?raw';
-import { inboxGrid } from './examples/inbox.config';
+import { InboxPage, inboxGrid } from './examples/inbox.config';
 import inboxSource from './examples/inbox.config.tsx?raw';
 import { mobxGrid } from './examples/mobx.config';
 import mobxSource from './examples/mobx.config.tsx?raw';
@@ -39,7 +39,7 @@ const examples: Array<{
 		config: embeddedGrid,
 		Page: EmbeddedPage,
 	},
-	{ id: 'inbox', label: 'Inbox', file: 'inbox.config.tsx', source: inboxSource, config: inboxGrid },
+	{ id: 'inbox', label: 'Inbox', file: 'inbox.config.tsx', source: inboxSource, config: inboxGrid, Page: InboxPage },
 	{
 		id: 'static',
 		label: 'Static tables',

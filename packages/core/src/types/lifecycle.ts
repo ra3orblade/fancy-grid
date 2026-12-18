@@ -18,6 +18,11 @@ export interface LifecycleConfig<TRecord = any> {
 	/** Veto a manual row reorder, e.g. to ask the user to clear sorts first. */
 	onBeforeReorder?: (ids: string[], ctx: GridCtx<TRecord>) => boolean | void | Promise<boolean | void>;
 	onSelectionChange?: (ids: string[], ctx: GridCtx<TRecord>) => void;
+	/**
+	 * The current record changed: a record was opened, or the cursor moved
+	 * rows while `features.rowOpen.trigger` is `RowClick`. See `currentRecordId`.
+	 */
+	onCurrentRecordChange?: (id: string | null, ctx: GridCtx<TRecord>) => void;
 	onRangeChange?: (range: CellRange | null, ctx: GridCtx<TRecord>) => void;
 	onViewChange?: (view: ViewState, ctx: GridCtx<TRecord>) => void;
 	onError?: (error: unknown, ctx: GridCtx<TRecord>) => void;

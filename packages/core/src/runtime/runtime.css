@@ -22,6 +22,8 @@
 	--fg-head-fg: var(--fg-muted-fg);
 	--fg-row-hover-bg: hsl(210 40% 98%);
 	--fg-row-selected-bg: hsl(214 95% 96%);
+	/* The record open beside the grid (currentRecordId). */
+	--fg-row-current-bg: hsl(214 60% 93%);
 	--fg-group-bg: var(--fg-bg);
 	--fg-cell-padding-x: 10px;
 	--fg-cell-padding-y: 8px;
@@ -101,6 +103,7 @@
 	--fg-head-bg: hsl(222 28% 11%);
 	--fg-row-hover-bg: hsl(222 26% 12%);
 	--fg-row-selected-bg: hsl(217 60% 18%);
+	--fg-row-current-bg: hsl(217 40% 22%);
 	--fg-range-bg: hsl(217 91% 60% / 0.16);
 	--fg-frozen-shadow: 4px 0 6px -4px rgb(0 0 0 / 0.6);
 	--fg-card-bg: hsl(222 28% 12%);
@@ -511,6 +514,10 @@
 
 .fg-body > .fg-row:hover {
 	--fg-row-bg: var(--fg-row-hover-bg);
+}
+
+.fg-row[data-current] {
+	--fg-row-bg: var(--fg-row-current-bg);
 }
 
 .fg-row[data-selected] {
@@ -1149,6 +1156,14 @@
 
 .fg-card:hover {
 	border-color: var(--fg-field-hover-border);
+}
+
+.fg-card[data-current] {
+	background: var(--fg-row-current-bg);
+}
+
+.fg-list-row.fg-card[data-current] {
+	--fg-row-bg: var(--fg-row-current-bg);
 }
 
 .fg-card[data-selected] {

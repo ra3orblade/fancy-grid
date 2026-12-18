@@ -202,11 +202,7 @@ function Cell<TRecord>({
 	const style: CSSProperties = { width: column.width };
 	if (column.frozen) style.left = gutter + column.left;
 	const showOpen =
-		property.primary &&
-		store.features.rowOpen.enabled &&
-		store.features.rowOpen.trigger === RowOpenTrigger.Button &&
-		!!store.config.lifecycle?.onRecordOpen &&
-		!editor;
+		property.primary && store.canOpen && store.features.rowOpen.trigger === RowOpenTrigger.Button && !editor;
 
 	return (
 		<div
@@ -273,6 +269,8 @@ interface RowProps<TRecord> {
 	rangeFrom: number;
 	rangeTo: number;
 	selected: boolean;
+	/** The record open beside the grid. */
+	current: boolean;
 	canDrag: boolean;
 	wrap: boolean;
 	className: string | undefined;
@@ -317,6 +315,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			role="row"
 			aria-rowindex={line.recordIndex + 2}
 			aria-selected={p.selected || undefined}
+			aria-current={p.current || undefined}
 			className={clsx('fg-row', p.className)}
 			style={{
 				transform: `translateY(${p.top}px)`,
@@ -327,6 +326,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			data-line={line.id}
 			data-index={p.index}
 			data-selected={p.selected || undefined}
+			data-current={p.current || undefined}
 			data-dragging={p.dragging || undefined}
 			data-drop={p.drop}
 			data-openable={store.opensOnClick || undefined}
@@ -729,6 +729,7 @@ export function GridView<TRecord = any>() {
 	const navRange = store.navRange(state.range);
 	const bounds = navRange ? rangeBounds(nav, navRange) : null;
 	const selected = useMemo(() => new Set(state.selection), [state.selection]);
+	const current = store.currentRecordId;
 	const groupProperty = view.groupBy ? store.getProperty(view.groupBy.key) : undefined;
 	const canDrag = store.canReorder;
 	const rowClassName = store.config.chrome?.rowClassName;
@@ -831,6 +832,7 @@ export function GridView<TRecord = any>() {
 												rangeFrom={inRows ? bounds!.left : -1}
 												rangeTo={inRows ? bounds!.right : -2}
 												selected={selected.has(line.recordId)}
+												current={line.recordId === current}
 												canDrag={canDrag}
 												wrap={wrap}
 												className={rowClassName?.(line.record, store.ctx)}

@@ -95,6 +95,9 @@ export interface GridCtx<TRecord = any> {
 	// ── Selection / focus / editing ─────────────────────────────────────
 	selection: string[];
 	setSelection: (ids: string[]) => void;
+	/** The record open beside the grid (`GridConfig.currentRecordId`). */
+	currentRecordId: string | null;
+	setCurrentRecord: (id: string | null) => void;
 	activeCell: CellAddress | null;
 	setActiveCell: (cell: CellAddress | null) => void;
 	range: CellRange | null;

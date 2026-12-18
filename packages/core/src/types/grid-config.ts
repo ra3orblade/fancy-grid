@@ -27,6 +27,12 @@ export interface GridConfig<TRecord = any> {
 	menus?: Partial<Record<GridMenu, MenuOverride>>;
 	keyboard?: KeyboardConfig<TRecord>;
 	lifecycle?: LifecycleConfig<TRecord>;
+	/**
+	 * The record open beside the grid (master/detail), marked
+	 * `aria-current`. Set it to control it, `null` for none, with
+	 * `lifecycle.onCurrentRecordChange`; leave it out and the grid keeps it.
+	 */
+	currentRecordId?: string | null;
 	locale?: Partial<LocaleStrings>;
 	/** Storage for persisted views. Default: localStorage. */
 	storage?: StorageAdapter;

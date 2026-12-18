@@ -36,6 +36,24 @@ views: {
 
 `views.list.render` draws the content of list rows, `views.cards.render` the content of board and gallery cards. The grid keeps everything around it: selection and its checkbox, the active row and keyboard navigation, drag and drop, and the open button. Drawn rows are measured after paint; `estimateHeight` is what the virtualiser assumes before that. See `inbox.config.tsx`.
 
+## Master/detail
+
+```tsx
+const [current, setCurrent] = useState<string | null>(null);
+
+<FancyGrid
+	config={{
+		...config,
+		currentRecordId: current,
+		features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+		lifecycle: { onCurrentRecordChange: setCurrent },
+	}}
+/>
+<Detail id={current} />
+```
+
+The current record is the one open beside the grid. Opening a record makes it current, and with `RowOpenTrigger.RowClick` the arrow keys move it from row to row. Its row or card gets `aria-current="true"` and `data-current`, coloured by `--fg-row-current-bg`. Set `currentRecordId` to control it (`null` for none); a new id from outside is scrolled into view. Leave it out and the grid keeps it, still reporting through `onCurrentRecordChange`. `ctx.currentRecordId` and `ctx.setCurrentRecord` read and set it. (It is not the *active* cell, which is the keyboard cursor.)
+
 ## Custom editor
 
 ```tsx

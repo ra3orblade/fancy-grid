@@ -244,6 +244,62 @@ describe('RowOpenTrigger.RowClick', () => {
 	});
 });
 
+describe('current record (master/detail)', () => {
+	const currentRows = (el: HTMLElement) =>
+		[...el.querySelectorAll<HTMLElement>('.fg-body > .fg-row[aria-current="true"]')].map((r) => r.dataset.line);
+	const cell = (el: HTMLElement, line: number, key = 'points') =>
+		el
+			.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line]')
+			[line]!.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+
+	it('follows a click, then the arrow keys, when rows open on click; the hook alone is enough', () => {
+		const changes: (string | null)[] = [];
+		const { el, store } = mount({
+			features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+			lifecycle: { onCurrentRecordChange: (id) => changes.push(id) },
+		});
+		click(cell(el, 1));
+		expect(currentRows(el)).toHaveLength(1);
+		expect(el.querySelector('.fg-row[data-current]')!.getAttribute('data-line')).toBe(currentRows(el)[0]);
+		press(el.querySelector('.fg-grid')!, 'ArrowDown');
+		expect(changes).toEqual(['b', 'c']);
+		expect(store.ctx.currentRecordId).toBe('c');
+		// Moving along the row keeps it.
+		press(el.querySelector('.fg-grid')!, 'ArrowRight');
+		expect(changes).toEqual(['b', 'c']);
+	});
+
+	it('is the host’s when currentRecordId is set: asks through the hook, shows what it is given', () => {
+		const changes: (string | null)[] = [];
+		const { el, store, config } = mount({
+			currentRecordId: 'b',
+			features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+			lifecycle: { onCurrentRecordChange: (id) => changes.push(id) },
+		});
+		expect(store.getRecord('b')).toBeDefined();
+		expect(currentRows(el)).toEqual([store.lineOf({ recordId: 'b' })!.id]);
+		click(cell(el, 3));
+		expect(changes).toEqual(['d']);
+		// Not yet: the host has not fed it back.
+		expect(currentRows(el)).toEqual([store.lineOf({ recordId: 'b' })!.id]);
+		act(() => store.setConfig({ ...config, currentRecordId: 'd' }));
+		expect(currentRows(el)).toEqual([store.lineOf({ recordId: 'd' })!.id]);
+		act(() => store.setConfig({ ...config, currentRecordId: null }));
+		expect(currentRows(el)).toEqual([]);
+	});
+
+	it('only follows opening, not the cursor, with the open button', () => {
+		const changes: (string | null)[] = [];
+		const { el } = mount({ lifecycle: { onCurrentRecordChange: (id) => changes.push(id) } });
+		click(cell(el, 1));
+		press(el.querySelector('.fg-grid')!, 'ArrowDown');
+		expect(changes).toEqual([]);
+		click(el.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line] .fg-open')[0]!);
+		expect(changes).toEqual(['a']);
+		expect(currentRows(el)).toHaveLength(1);
+	});
+});
+
 describe('HeaderClick.Sort', () => {
 	const sorting = (extra: object = {}) => ({ sorting: { headerClick: HeaderClick.Sort, ...extra } });
 	const head = (el: HTMLElement, key: string) => el.querySelector<HTMLElement>(`.fg-head-cell[data-key="${key}"]`)!;

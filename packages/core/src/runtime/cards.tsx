@@ -100,6 +100,8 @@ export interface CardProps<TRecord> {
 	activeKey: string | null;
 	editing: EditingState | null;
 	selected: boolean;
+	/** The record open beside the grid. */
+	current?: boolean;
 	className?: string;
 	/** Property supplying the cover image; `null` reserves no cover area. */
 	cover?: PropertySpec<TRecord> | null;
@@ -133,8 +135,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			title={title}
 		/>
 	);
-	const showOpen =
-		rowOpen.enabled && rowOpen.trigger === RowOpenTrigger.Button && !!store.config.lifecycle?.onRecordOpen;
+	const showOpen = store.canOpen && rowOpen.trigger === RowOpenTrigger.Button;
 	const { measure } = p;
 	const dndRef = dnd.ref;
 	const ref = useCallback(
@@ -155,10 +156,12 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			role="row"
 			aria-rowindex={line.recordIndex + 1}
 			aria-selected={p.selected || undefined}
+			aria-current={p.current || undefined}
 			className={clsx('fg-card', p.className)}
 			style={p.style}
 			data-line={line.id}
 			data-selected={p.selected || undefined}
+			data-current={p.current || undefined}
 			data-active={p.activeKey !== null || undefined}
 			data-dragging={p.dragging || undefined}
 			data-draggable={dnd.enabled || undefined}

@@ -157,6 +157,7 @@ export function GalleryView<TRecord = any>() {
 																: null
 														}
 														selected={selected.has(line.recordId)}
+														current={line.recordId === store.currentRecordId}
 														className={rowClassName?.(line.record, store.ctx)}
 														cover={cover}
 														render={host?.render}
