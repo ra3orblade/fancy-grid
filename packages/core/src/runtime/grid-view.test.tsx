@@ -777,3 +777,69 @@ describe('group headings', () => {
 		}
 	});
 });
+
+describe('onRecordContextMenu', () => {
+	const rightClick = (target: Element) => {
+		const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
+		act(() => {
+			target.dispatchEvent(event);
+		});
+		return event;
+	};
+	const cell = (el: HTMLElement, line: number) =>
+		el.querySelectorAll('.fg-body > .fg-row[data-line]')[line]!.querySelector('[data-key="points"]')!;
+
+	it('gets the whole selection when the record is in it, and can take over the menu', () => {
+		const calls: string[][] = [];
+		const { el, store, openMenu } = mount({
+			lifecycle: {
+				onRecordContextMenu: (records) => {
+					calls.push(records.map((r) => r.id));
+					return true;
+				},
+			},
+		});
+		act(() => store.setSelection(['b', 'c']));
+		const event = rightClick(cell(el, 2));
+		expect(calls).toEqual([['b', 'c']]);
+		expect(event.defaultPrevented).toBe(true);
+		expect(openMenu).not.toHaveBeenCalled();
+		rightClick(cell(el, 0));
+		expect(calls[1]).toEqual(['a']);
+		// The cursor moves to a record outside the selection, as for the built-in menu.
+		expect(store.getState().activeCell?.recordId).toBe('a');
+	});
+
+	it('falls back to the row menu unless it returns true, and runs with that menu off', () => {
+		const seen: number[] = [];
+		const { el, openMenu } = mount({
+			lifecycle: { onRecordContextMenu: (records) => void seen.push(records.length) },
+		});
+		rightClick(cell(el, 1));
+		expect(seen).toEqual([1]);
+		expect(openMenu).toHaveBeenCalledWith(
+			GridMenu.RowContext,
+			expect.anything(),
+			expect.objectContaining({ recordId: 'b' })
+		);
+		cleanup();
+
+		const off = mount({ menus: { [GridMenu.RowContext]: false }, lifecycle: { onRecordContextMenu: () => true } });
+		expect(rightClick(cell(off.el, 1)).defaultPrevented).toBe(true);
+		cleanup();
+		// Neither: the browser keeps its own menu.
+		const none = mount({ menus: { [GridMenu.RowContext]: false } });
+		expect(rightClick(cell(none.el, 1)).defaultPrevented).toBe(false);
+	});
+
+	it('works the same on list rows and cards', () => {
+		const calls: string[][] = [];
+		const { store } = makeStore({
+			views: { initial: [{ id: 'v', name: 'V', kind: ViewKind.List }] },
+			lifecycle: { onRecordContextMenu: (records) => calls.push(records.map((r) => r.id)) > 0 },
+		});
+		const el = render(withStore(store, <ListView />));
+		rightClick(el.querySelectorAll('.fg-list-row')[3]!);
+		expect(calls).toEqual([['d']]);
+	});
+});

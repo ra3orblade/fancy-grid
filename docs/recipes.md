@@ -216,6 +216,19 @@ menus: {
 
 A replacement receives `{ grid, rev, ... }` as menu data, where `grid` is the `GridCtx`. `actionMenu(id, getItems)` and `customMenu(id, render)` build one in a few lines; inside a custom body, call `useMenuGrid(data)` so it re-renders when the grid changes.
 
+## Your own record menu
+
+```ts
+lifecycle: {
+	onRecordContextMenu: (records, event) => {
+		objectMenu.open(records, { x: event.clientX, y: event.clientY });
+		return true;
+	},
+}
+```
+
+A right-click on a row or card calls it with the whole selection when the record is part of it, else with the record alone. Return `true` and the grid opens nothing and suppresses the browser's menu; return anything else and `GridMenu.RowContext` opens as usual. It is called even when that menu is turned off.
+
 ## Open your own menu from a cell
 
 ```tsx

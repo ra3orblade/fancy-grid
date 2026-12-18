@@ -718,10 +718,7 @@ export function GridView<TRecord = any>() {
 		// Pinned cells have no cell address but still belong to their row.
 		const cell = cellFromEvent(e.target);
 		const recordId = cell?.recordId ?? recordFromEvent(e.target);
-		if (!recordId || store.config.menus?.[GridMenu.RowContext] === false) return;
-		e.preventDefault();
-		if (cell && !store.getState().selection.includes(recordId)) store.setActiveCell(cell);
-		store.openMenu(GridMenu.RowContext, new DOMRect(e.clientX, e.clientY, 0, 0), { recordId });
+		if (recordId) store.openRecordMenu(recordId, e.nativeEvent, cell ?? undefined);
 	};
 
 	// ── Render ──────────────────────────────────────────────────────────

@@ -27,7 +27,7 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	GridHeight,
-	type GridMenu,
+	GridMenu,
 	HeaderClick,
 	InsertPlacement,
 	NavDirection,
@@ -1359,6 +1359,27 @@ export class GridStore<TRecord = any> {
 	get opensOnClick(): boolean {
 		return this.canOpen && this.features.rowOpen.trigger === RowOpenTrigger.RowClick;
 	}
+
+	/**
+	 * A right-click on a record: the cursor moves there (unless it is part of
+	 * the selection), then the host's menu or `GridMenu.RowContext` opens.
+	 * Returns whether a menu took the event (it is then default-prevented).
+	 */
+	openRecordMenu = (recordId: string, event: MouseEvent, cell?: CellAddress): boolean => {
+		const { selection } = this.state;
+		const inSelection = selection.includes(recordId);
+		if (cell && !inSelection) this.setActiveCell(cell);
+		const ids = inSelection ? selection : [recordId];
+		const records = ids.flatMap((id) => this.getRecord(id) ?? []);
+		if (this.config.lifecycle?.onRecordContextMenu?.(records, event, this.ctx) === true) {
+			event.preventDefault();
+			return true;
+		}
+		if (this.config.menus?.[GridMenu.RowContext] === false) return false;
+		event.preventDefault();
+		this.openMenu(GridMenu.RowContext, new DOMRect(event.clientX, event.clientY, 0, 0), { recordId });
+		return true;
+	};
 
 	/** Opening makes the record current, then hands it to `onRecordOpen`. */
 	openRecord = (id: string): void => {

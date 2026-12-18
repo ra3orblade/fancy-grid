@@ -21,15 +21,7 @@ import type { ColumnLayout } from '../engine/columns';
 import type { Line, RecordLine } from '../engine/lines';
 import { getValue } from '../engine/values';
 import type { CellAddress } from '../types/context';
-import {
-	EditorKind,
-	GridIcon,
-	GridMenu,
-	type InsertPlacement,
-	LineKind,
-	PropertyKind,
-	RowOpenTrigger,
-} from '../types/enums';
+import { EditorKind, GridIcon, type InsertPlacement, LineKind, PropertyKind, RowOpenTrigger } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { GroupInfo } from '../types/source';
 import type { RecordRender } from '../types/view';
@@ -326,13 +318,10 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 
 		onContextMenu: (e: ReactMouseEvent) => {
 			const line = lineFromEvent(store, rootRef.current, e.target);
-			if (!line || store.config.menus?.[GridMenu.RowContext] === false) return;
-			e.preventDefault();
+			if (!line) return;
 			const key = store.primaryKey;
-			if (key && !store.getState().selection.includes(line.recordId)) {
-				store.setActiveCell({ recordId: line.recordId, key, lineId: line.id });
-			}
-			store.openMenu(GridMenu.RowContext, new DOMRect(e.clientX, e.clientY, 0, 0), { recordId: line.recordId });
+			const cell = key ? { recordId: line.recordId, key, lineId: line.id } : undefined;
+			store.openRecordMenu(line.recordId, e.nativeEvent, cell);
 		},
 	};
 }

@@ -19,6 +19,13 @@ export interface LifecycleConfig<TRecord = any> {
 	onBeforeReorder?: (ids: string[], ctx: GridCtx<TRecord>) => boolean | void | Promise<boolean | void>;
 	onSelectionChange?: (ids: string[], ctx: GridCtx<TRecord>) => void;
 	/**
+	 * A record was right-clicked. `records` is the whole selection when the
+	 * record is part of it, else the record alone. Return `true` to show your
+	 * own menu instead of `GridMenu.RowContext`; the grid then suppresses the
+	 * browser's menu. Called even when `menus[GridMenu.RowContext]` is `false`.
+	 */
+	onRecordContextMenu?: (records: TRecord[], event: MouseEvent, ctx: GridCtx<TRecord>) => boolean | void;
+	/**
 	 * The current record changed: a record was opened, or the cursor moved
 	 * rows while `features.rowOpen.trigger` is `RowClick`. See `currentRecordId`.
 	 */

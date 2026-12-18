@@ -79,7 +79,15 @@ export const inboxGrid = defineGrid<Message>({
 		],
 	},
 	features: { rowReorder: false, rowOpen: { trigger: RowOpenTrigger.RowClick } },
-	lifecycle: { onCurrentRecordChange: (id) => current.set(id) },
+	lifecycle: {
+		onCurrentRecordChange: (id) => current.set(id),
+		// A host menu would open here and return true; returning nothing keeps the built-in one.
+		onRecordContextMenu: (records) =>
+			console.log(
+				'[inbox] context menu',
+				records.map((m) => m.id)
+			),
+	},
 });
 
 /** The open message, outside React so the grid's config stays one object. */
