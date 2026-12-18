@@ -75,6 +75,29 @@ export function groupValue(groupId: string, property: PropertySpec): any {
 	}
 }
 
+const isListKind = (property: PropertySpec) =>
+	property.kind === PropertyKind.MultiSelect || property.kind === PropertyKind.Reference;
+
+/**
+ * The value a record gets when it moves from one group to another. A record
+ * of an array-valued property sits in one group per id, so the move swaps
+ * the source id for the target id and keeps the rest. Without a source (a
+ * new record, or a property whose groups come from `getGroupId`), the record
+ * gets the target group's value.
+ */
+export function moveToGroup(
+	value: any,
+	property: PropertySpec,
+	fromGroupId: string | undefined,
+	toGroupId: string
+): any {
+	const custom = typeof property.group === 'object' && !!property.group.getGroupId;
+	if (!isListKind(property) || custom || fromGroupId === undefined) return groupValue(toGroupId, property);
+	const ids = toIdList(value).filter((id) => id !== fromGroupId);
+	if (toGroupId !== EMPTY_GROUP && !ids.includes(toGroupId)) ids.push(toGroupId);
+	return ids;
+}
+
 export interface Grouped<TRecord> {
 	groups: GroupInfo[];
 	byGroup: Map<string, TRecord[]>;

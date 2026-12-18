@@ -7,11 +7,12 @@ import {
 	FilterOperator,
 	SortDirection,
 } from '../types/enums';
+import type { PropertySpec } from '../types/property';
 import type { FilterGroup, FilterNode } from '../types/view';
 import { aggregate, aggregatesFor, formatAggregate } from './aggregate';
 import { conditionsFor, dateRange, defaultsFromFilter, flattenRules, matchFilter } from './filter';
 import { type Task, getId, ids, properties, tasks } from './fixtures';
-import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords } from './group';
+import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords, moveToGroup } from './group';
 import { propertyMap, runGroups, runQuery, selectRecords } from './query';
 import { applyManualOrder, moveIds, sortRecords } from './sort';
 
@@ -221,5 +222,37 @@ describe('query', () => {
 		expect(ids(selectRecords(tasks, { ...base, manualOrder }, env))).toBe('feabcd');
 		const sorts = [{ id: 's', key: 'points', direction: SortDirection.Asc }];
 		expect(ids(selectRecords(tasks, { ...base, manualOrder, sorts }, env))).toBe('eadbfc');
+	});
+});
+
+describe('moveToGroup', () => {
+	const tags = properties.find((p) => p.key === 'tags')!;
+	const status = properties.find((p) => p.key === 'status')!;
+
+	it('swaps the source id for the target id in an array value, keeping the rest', () => {
+		expect(moveToGroup(['a', 'b'], tags, 'a', 'c')).toEqual(['b', 'c']);
+		expect(moveToGroup(['b', 'a', 'd'], tags, 'a', 'c')).toEqual(['b', 'd', 'c']);
+	});
+
+	it('drops only the source id when the target already holds the record', () => {
+		expect(moveToGroup(['a', 'c'], tags, 'a', 'c')).toEqual(['c']);
+	});
+
+	it('handles the empty group on either side', () => {
+		expect(moveToGroup([], tags, EMPTY_GROUP, 'c')).toEqual(['c']);
+		expect(moveToGroup(['a', 'b'], tags, 'a', EMPTY_GROUP)).toEqual(['b']);
+	});
+
+	it('seeds the target value without a source, and for single-valued kinds', () => {
+		expect(moveToGroup(['a', 'b'], tags, undefined, 'c')).toEqual(['c']);
+		expect(moveToGroup('todo', status, 'todo', 'done')).toBe('done');
+	});
+
+	it('leaves groups from getGroupId to the target value', () => {
+		const custom = {
+			...tags,
+			group: { getGroupId: (v: string[]) => v.map((id) => id.toUpperCase()) },
+		} as PropertySpec;
+		expect(moveToGroup(['a', 'b'], custom, 'A', 'C')).toEqual(['C']);
 	});
 });

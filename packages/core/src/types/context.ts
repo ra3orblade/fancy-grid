@@ -79,7 +79,13 @@ export interface GridCtx<TRecord = any> {
 	createRecord: (init?: Partial<TRecord>, at?: Partial<InsertPosition>) => Promise<TRecord | undefined>;
 	removeRecords: (ids: string[]) => void;
 	/** Manual reorder: place `ids` before `beforeId` (null = end), optionally into another group. */
-	reorderRecords: (ids: string[], beforeId: string | null, groupId?: string, afterId?: string) => void;
+	reorderRecords: (
+		ids: string[],
+		beforeId: string | null,
+		groupId?: string,
+		afterId?: string,
+		fromGroupId?: string
+	) => void;
 	loadMore: (groupId?: string) => void;
 	openRecord: (id: string) => void;
 

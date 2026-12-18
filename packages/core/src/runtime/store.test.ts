@@ -389,6 +389,33 @@ it('InsertPlacement.After puts a new record right after its anchor', async () =>
 	expect(store.records.map((r) => r.id)).toEqual(['a', 'b', record!.id, 'c', 'd', 'e', 'f']);
 });
 
+describe('moving records between groups of a tags property', () => {
+	it('swaps only the tag of the column the card left', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		// a is tagged bug + api; drag its card from the bug column to the ui column.
+		store.reorderRecords(['a'], null, 'ui', undefined, 'bug');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['api', 'ui']);
+	});
+
+	it('drops only the source tag when the card goes to the empty column', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		store.reorderRecords(['a'], null, EMPTY_GROUP, undefined, 'api');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['bug']);
+	});
+
+	it('changes nothing when a card moves inside its own column', async () => {
+		const { store } = make();
+		store.setGroupBy('tags');
+		store.reorderRecords(['a'], 'e', 'bug', undefined, 'bug');
+		await flush();
+		expect(store.getRecord('a')!.tags).toEqual(['bug', 'api']);
+	});
+});
+
 describe('GridStore with a store source', () => {
 	/** A tiny external store: what MobX, TanStack Query or Redux look like from the grid's side. */
 	function external(overrides: Record<string, unknown> = {}, methods: Record<string, unknown> = {}) {

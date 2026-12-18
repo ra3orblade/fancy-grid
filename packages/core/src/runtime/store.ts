@@ -11,7 +11,7 @@ import { chartCategoryProperties } from '../engine/chart';
 import { type ColumnsLayout, arrayMove, clampWidth, layoutColumns } from '../engine/columns';
 import { defaultsFromFilter } from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
-import { arrangeGroups, canGroupBy, groupIdsOf, groupValue } from '../engine/group';
+import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
 import { type Line, type RecordLine, buildLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
@@ -1083,7 +1083,18 @@ export class GridStore<TRecord = any> {
 	};
 
 	/** `afterId` wins over `beforeId`: place right after that record. */
-	reorderRecords = (ids: string[], beforeId: string | null, groupId?: string, afterId?: string): void => {
+	/**
+	 * Move records in the manual order. With `groupId`, the records move into
+	 * that group; `fromGroupId` is the group they were dragged from, so a
+	 * record listed in several groups (tags) leaves only that one.
+	 */
+	reorderRecords = (
+		ids: string[],
+		beforeId: string | null,
+		groupId?: string,
+		afterId?: string,
+		fromGroupId?: string
+	): void => {
 		if (!this.canReorder || !ids.length) return;
 		const run = async () => {
 			const ok = await this.config.lifecycle?.onBeforeReorder?.(ids, this.ctx);
@@ -1105,13 +1116,18 @@ export class GridStore<TRecord = any> {
 
 			// Dropping into another group changes the grouped property.
 			const groupProperty = view.groupBy ? this.propMap.get(view.groupBy.key) : undefined;
-			if (groupProperty && groupId !== undefined) {
-				const changes = ids
-					.filter((id) => {
-						const record = this.getRecord(id);
-						return record && !groupIdsOf(getValue(record, groupProperty), groupProperty).includes(groupId);
-					})
-					.map((id) => ({ id, changes: { [groupProperty.key]: groupValue(groupId, groupProperty) } }));
+			if (groupProperty && groupId !== undefined && groupId !== fromGroupId) {
+				const changes = ids.flatMap((id) => {
+					const record = this.getRecord(id);
+					if (!record) return [];
+					const value = getValue(record, groupProperty);
+					// A record outside the source group (another selected one) only joins the target.
+					const inSource =
+						fromGroupId !== undefined && groupIdsOf(value, groupProperty).includes(fromGroupId);
+					const next = moveToGroup(value, groupProperty, inSource ? fromGroupId : undefined, groupId);
+					if (groupIdsOf(value, groupProperty).includes(groupId) && !inSource) return [];
+					return [{ id, changes: { [groupProperty.key]: next } }];
+				});
 				if (changes.length) this.updateRecords(changes);
 			}
 			if (ownsOrder) {

@@ -235,8 +235,8 @@ export function RecordDnd<TRecord>({ store, horizontal = false, children }: Reco
 				anchor = undefined;
 			}
 			if (anchor && drop.anchorEdge === InsertPlacement.Before)
-				store.reorderRecords(ids, anchor.recordId, drop.groupId);
-			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId);
+				store.reorderRecords(ids, anchor.recordId, drop.groupId, undefined, from.groupId);
+			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId, from.groupId);
 		},
 		[store, state.ids]
 	);
