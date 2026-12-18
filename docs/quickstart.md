@@ -123,6 +123,18 @@ views: {
 }
 ```
 
+Several host layouts go in `views.custom` keyed by an id of yours. Each is offered in the layout picker under its own `label` and `icon`, and a view picks one with `customId` (unset: the first):
+
+```ts
+views: {
+	custom: {
+		agenda: { label: 'Agenda', icon: CalendarIcon, render: (view, ctx) => <Agenda records={ctx.records} /> },
+		summary: { label: 'Summary', render: (view, ctx) => <Summary records={ctx.records} /> },
+	},
+	initial: [{ id: 'week', name: 'This week', kind: ViewKind.Custom, customId: 'agenda' }],
+}
+```
+
 Cards show the view's visible properties in column order: the primary property as the title, then every property that has a value. Clicking a value edits it, with the same editors and menus as a table cell; the arrow keys, copy and paste work as they do in the table. `card.coverKey` names a file or URL property; the first image in it becomes the cover.
 
 `features.views.kinds` limits the layouts on offer (`kinds: [ViewKind.Grid, ViewKind.List]`); a single entry removes the picker. A layout is left out by itself when the grid has nothing to build it from: Board when grouping is off or the source has no `groups`, Chart without a property to use as categories, Graph without a reference or option property.

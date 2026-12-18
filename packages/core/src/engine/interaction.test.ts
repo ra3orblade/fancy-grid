@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { LineKind, NavDirection, Pin, PropertyKind, RowHeight } from '../types/enums';
+import {
+	CardSize,
+	LineKind,
+	NavDirection,
+	Pin,
+	PropertyKind,
+	RowHeight,
+	SortDirection,
+	ViewKind,
+} from '../types/enums';
 import type { PropertySpec } from '../types/property';
+import type { ViewState } from '../types/view';
 import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
 import { DEFAULT_COLUMN_WIDTHS, arrayMove, clampWidth, flexWeight, isOffered, layoutColumns } from './columns';
 import { getId, properties, tasks } from './fixtures';
@@ -254,6 +264,38 @@ describe('flex and pinned columns', () => {
 });
 
 describe('view', () => {
+	it('keeps every field of a stored view', () => {
+		const base = normalizeView({ id: 'v' }, properties);
+		// Required<>: a new ViewState field fails to compile here until it is listed, and the
+		// expectation below then fails if normalizeView drops it.
+		const full: Required<ViewState> = {
+			id: 'v',
+			name: 'Every field',
+			kind: ViewKind.Board,
+			properties: base.properties,
+			filter: base.filter,
+			sorts: [{ id: 's', key: 'points', direction: SortDirection.Desc }],
+			groupBy: { key: 'status', collapsed: ['x'], hidden: [], order: ['y'] },
+			frozenCount: 2,
+			rowHeight: RowHeight.Tall,
+			wrap: true,
+			filterRow: true,
+			manualOrder: ['b', 'a'],
+			card: { size: CardSize.Large, coverKey: undefined as never },
+			customId: 'timeline',
+			chart: base.chart!,
+			graph: base.graph!,
+		};
+		const again = normalizeView(full, properties) as unknown as Record<string, unknown>;
+		for (const [key, value] of Object.entries(full)) expect([key, again[key]]).toEqual([key, value]);
+	});
+
+	it('keeps the filter-row flag and the custom layout id of a stored view', () => {
+		const view = normalizeView({ id: 'v', filterRow: true, customId: 'timeline' }, properties);
+		expect(view).toMatchObject({ filterRow: true, customId: 'timeline' });
+		expect(normalizeView({ id: 'w' }, properties)).toMatchObject({ filterRow: undefined, customId: undefined });
+	});
+
 	it('fills defaults and shows every property when none are listed', () => {
 		const [view] = normalizeViews(undefined, properties, { frozenCount: 2, rowHeight: RowHeight.Medium });
 		expect(view!.properties.map((p) => p.key)).toEqual(['name', 'status', 'tags', 'points', 'due', 'done']);

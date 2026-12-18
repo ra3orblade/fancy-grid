@@ -483,6 +483,28 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Host layouts (views.custom with several ids) ───────────────────────
+{
+	const page = await open('tasks');
+	const pick = async (label) => {
+		await page.click('.fg-tab[data-active]');
+		await page.waitForSelector('.fg-segmented[data-fill] button');
+		const buttons = await page.$$('.fg-segmented[data-fill] button');
+		for (const b of buttons) if ((await b.evaluate((el) => el.textContent)) === label) await b.click();
+		await page.keyboard.press('Escape');
+		await sleep(150);
+	};
+	await pick('Agenda');
+	expect('custom: the agenda layout draws', await page.$$eval('.agenda li', (l) => l.length), (n) => n > 0);
+	await pick('Summary');
+	expect(
+		'custom: switching to another host layout',
+		[!!(await page.$('.summary')), !!(await page.$('.agenda'))],
+		[true, false]
+	);
+	await page.close();
+}
+
 // ── A grid inside a page: auto height, flex and pinned columns ─────────
 {
 	const page = await open('embedded');

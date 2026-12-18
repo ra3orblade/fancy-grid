@@ -15,7 +15,16 @@ import {
 	ViewKind,
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
-import type { ChartState, FilterGroup, FilterNode, GraphState, ViewInit, ViewProperty, ViewState } from '../types/view';
+import type {
+	ChartState,
+	CustomViewConfig,
+	FilterGroup,
+	FilterNode,
+	GraphState,
+	ViewInit,
+	ViewProperty,
+	ViewState,
+} from '../types/view';
 import { CHART_AGGREGATES, chartCategoryProperties, chartValueProperties } from './chart';
 import { DEFAULT_COLUMN_WIDTHS, defaultWidth, flexWeight, isOffered } from './columns';
 import { emptyFilter, isFilterGroup } from './filter';
@@ -147,7 +156,9 @@ export function normalizeView(init: ViewInit, properties: PropertySpec[], option
 		frozenCount: Math.max(0, Math.min(frozenMax, init.frozenCount ?? options.frozenCount ?? 1)),
 		rowHeight: init.rowHeight ?? options.rowHeight ?? RowHeight.Short,
 		wrap: init.wrap ?? false,
+		filterRow: init.filterRow,
 		manualOrder: init.manualOrder,
+		customId: init.customId,
 		card: {
 			size: CARD_SIZES.includes(init.card?.size as CardSize) ? (init.card!.size as CardSize) : CardSize.Medium,
 			coverKey: coverProperties(properties).some((p) => p.key === init.card?.coverKey)
@@ -199,4 +210,30 @@ export function filterDepth(group: FilterGroup): number {
 	let depth = 0;
 	for (const node of group.rules) if (isFilterGroup(node)) depth = Math.max(depth, 1 + filterDepth(node));
 	return depth;
+}
+
+/** Id a single `views.custom` config goes by. */
+export const DEFAULT_CUSTOM_VIEW = 'custom';
+
+export interface CustomViewEntry<TRecord = any> {
+	id: string;
+	config: CustomViewConfig<TRecord>;
+}
+
+/** `views.custom` as a list: one config, or a record of them keyed by host id. */
+export function customViews<TRecord>(
+	custom: CustomViewConfig<TRecord> | Record<string, CustomViewConfig<TRecord>> | undefined
+): CustomViewEntry<TRecord>[] {
+	if (!custom) return [];
+	if (typeof (custom as CustomViewConfig).render === 'function')
+		return [{ id: DEFAULT_CUSTOM_VIEW, config: custom as CustomViewConfig<TRecord> }];
+	return Object.entries(custom as Record<string, CustomViewConfig<TRecord>>).map(([id, config]) => ({ id, config }));
+}
+
+/** The custom layout a view draws with: its `customId`, else the first; undefined when there is none. */
+export function customViewOf<TRecord>(
+	view: Pick<ViewState, 'customId'>,
+	entries: CustomViewEntry<TRecord>[]
+): CustomViewEntry<TRecord> | undefined {
+	return entries.find((e) => e.id === view.customId) ?? entries[0];
 }

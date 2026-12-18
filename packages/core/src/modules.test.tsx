@@ -5,6 +5,7 @@ import { dndKitDrag } from './drag';
 import { FancyGrid as GridOnly, createFancyGrid } from './grid';
 import { ALL_LAYOUTS } from './layouts';
 import { resolveFeatures } from './runtime/features';
+import { FancyGrid as FullGrid } from './runtime/full';
 import { useGridStore } from './runtime/hooks';
 import type { GridStore } from './runtime/store';
 import { cleanup, makeStore, render } from './test/dom';
@@ -74,5 +75,30 @@ describe('the grid-only FancyGrid', () => {
 		expect(el.querySelector('.fg-head-cell[aria-roledescription]')).not.toBeNull();
 		act(() => grid.setViewKind(ViewKind.Board));
 		expect(el.querySelector('.fg-board')).not.toBeNull();
+	});
+});
+
+describe('several custom layouts', () => {
+	it('draws each view with its own, the first when unset, the grid when it is gone', () => {
+		const custom = {
+			calendar: { label: 'Calendar', render: () => <p className="cal">calendar</p> },
+			timeline: { label: 'Timeline', render: () => <p className="tl">timeline</p> },
+		};
+		const views = (kind: ViewKind, customId?: string) => ({
+			id: 'test',
+			views: { custom, initial: [{ id: 'v', name: 'V', kind, customId }] },
+		});
+		const draw = (config: GridConfig) => mount(FullGrid, config);
+		expect(draw(makeStore(views(ViewKind.Custom, 'timeline')).config).querySelector('.tl')).not.toBeNull();
+		cleanup();
+		expect(draw(makeStore(views(ViewKind.Custom)).config).querySelector('.cal')).not.toBeNull();
+		cleanup();
+		const gone = draw(
+			makeStore({
+				...views(ViewKind.Custom, 'kanban'),
+				views: { initial: [{ id: 'v', name: 'V', kind: ViewKind.Custom }] },
+			}).config
+		);
+		expect(gone.querySelector('.fg-grid .fg-head')).not.toBeNull();
 	});
 });

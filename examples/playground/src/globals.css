@@ -169,6 +169,34 @@
 }
 
 /* The example's source, beside the grid it configures. */
+/* Example 1: the host layouts of views.custom. */
+.agenda,
+.summary {
+	margin: 0;
+	padding: 16px 24px;
+	overflow: auto;
+}
+
+.agenda li {
+	padding: 4px 0;
+}
+
+.agenda time {
+	display: inline-block;
+	width: 110px;
+	color: var(--fg-muted-fg);
+}
+
+.summary {
+	display: flex;
+	gap: 32px;
+}
+
+.summary dd {
+	margin: 0;
+	font-size: 24px;
+}
+
 /* Example 6: a page that scrolls, with the grid inside it. */
 .page {
 	height: 100%;

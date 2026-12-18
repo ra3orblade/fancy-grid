@@ -121,6 +121,8 @@ export interface ViewState {
 	/** Record ids in manual order; applied only while `sorts` is empty. */
 	manualOrder?: string[];
 	card?: CardState;
+	/** `ViewKind.Custom`: which of `views.custom` draws the view. Unset: the first. */
+	customId?: string;
 	chart?: ChartState;
 	graph?: GraphState;
 }
@@ -168,8 +170,12 @@ export interface GraphViewConfig {
 export interface ViewsConfig<TRecord = any> {
 	chart?: ChartViewConfig<TRecord>;
 	graph?: GraphViewConfig;
-	/** Makes `ViewKind.Custom` available: views of that kind render through it. */
-	custom?: CustomViewConfig<TRecord>;
+	/**
+	 * Makes `ViewKind.Custom` available: views of that kind render through it.
+	 * Several host layouts: a record keyed by a host id; a view picks one with
+	 * `ViewState.customId`, and each is offered under its own label and icon.
+	 */
+	custom?: CustomViewConfig<TRecord> | Record<string, CustomViewConfig<TRecord>>;
 	/** Starting views when nothing is stored (uncontrolled). */
 	initial?: ViewInit[];
 	/** Controlled views. When set, the grid never keeps its own copy. */

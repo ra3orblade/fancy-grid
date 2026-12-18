@@ -139,6 +139,38 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		],
 		storage: { key: 'playground.tasks.views.v3' },
+		// Host layouts: each appears in the layout picker under its own name.
+		custom: {
+			agenda: {
+				label: 'Agenda',
+				render: (_view, ctx) => {
+					const dated = ctx.records.filter((t) => t.due).sort((a, b) => a.due!.localeCompare(b.due!));
+					return (
+						<ol className="agenda">
+							{dated.slice(0, 50).map((t) => (
+								<li key={t.id}>
+									<time>{t.due}</time>
+									{t.name}
+								</li>
+							))}
+						</ol>
+					);
+				},
+			},
+			summary: {
+				label: 'Summary',
+				render: (_view, ctx) => (
+					<dl className="summary">
+						{statusOptions.map((s) => (
+							<div key={s.id}>
+								<dt>{s.name}</dt>
+								<dd>{ctx.records.filter((t) => t.status === s.id).length}</dd>
+							</div>
+						))}
+					</dl>
+				),
+			},
+		},
 	},
 	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
 	lifecycle: {

@@ -17,7 +17,7 @@ import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
 import { moveIds, nextHeaderSort } from '../engine/sort';
 import { getValue, setValue } from '../engine/values';
-import { normalizeView, normalizeViews, uid } from '../engine/view';
+import { type CustomViewEntry, customViewOf, customViews, normalizeView, normalizeViews, uid } from '../engine/view';
 import type { ColumnWidthMetrics, GridMetrics } from '../types/chrome';
 import type { AnalyticsEvent, CellAddress, CellRange, GridCtx } from '../types/context';
 import {
@@ -645,11 +645,22 @@ export class GridStore<TRecord = any> {
 	get viewKinds(): ViewKind[] {
 		return this.features.views.kinds.filter((kind) => {
 			if (kind === ViewKind.Board) return this.groupable.length > 0;
-			if (kind === ViewKind.Custom) return !!this.config.views?.custom;
+			if (kind === ViewKind.Custom) return this.customViews.length > 0;
 			if (kind === ViewKind.Chart) return chartCategoryProperties(this.config.properties).length > 0;
 			if (kind === ViewKind.Graph) return graphLinkProperties(this.config.properties).length > 0;
 			return true;
 		});
+	}
+
+	/** The host's layouts (`views.custom`), in order. */
+	get customViews(): CustomViewEntry<TRecord>[] {
+		return this.customMemo(this.config.views?.custom);
+	}
+	private customMemo = memo(customViews<TRecord>);
+
+	/** The custom layout of a view; undefined when it is not a custom view or there is none. */
+	customViewOf(view: ViewState = this.view): CustomViewEntry<TRecord> | undefined {
+		return view.kind === ViewKind.Custom ? customViewOf(view, this.customViews) : undefined;
 	}
 
 	/** Properties the view can be grouped by; empty when grouping is off or unsupported. */
@@ -658,10 +669,13 @@ export class GridStore<TRecord = any> {
 		return this.config.properties.filter((p) => canGroupBy(p, this.features.grouping.allowedKinds));
 	}
 
-	setViewKind = (kind: ViewKind, viewId: string = this.view.id): void => {
+	/** Switch a view's layout; `customId` picks one of `views.custom` for `ViewKind.Custom`. */
+	setViewKind = (kind: ViewKind, viewId: string = this.view.id, customId?: string): void => {
 		const view = this.state.views.find((v) => v.id === viewId);
-		if (!view || view.kind === kind || !this.viewKinds.includes(kind)) return;
-		const patch: Partial<ViewState> = { kind };
+		if (!view || !this.viewKinds.includes(kind)) return;
+		const custom = kind === ViewKind.Custom ? customViewOf({ customId }, this.customViews)?.id : undefined;
+		if (view.kind === kind && view.customId === custom) return;
+		const patch: Partial<ViewState> = { kind, customId: custom };
 		// A board is its groups: start from the first groupable property rather than an empty screen.
 		if (kind === ViewKind.Board && !view.groupBy) {
 			patch.groupBy = { key: this.groupable[0]!.key, collapsed: [], hidden: [], order: [] };

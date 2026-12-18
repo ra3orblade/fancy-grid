@@ -484,6 +484,26 @@ describe('view settings menu', () => {
 		]);
 	});
 
+	it('offers every host layout of views.custom under its own label, and switches between them', () => {
+		const made = makeStore({
+			views: {
+				custom: {
+					calendar: { label: 'Calendar', render: () => null },
+					timeline: { label: 'Timeline', render: () => null },
+				},
+			},
+			features: { views: { kinds: [ViewKind.Grid, ViewKind.Custom] } },
+		});
+		const { el } = open(made);
+		expect(texts(el, '.fg-segmented[data-fill] button')).toEqual(['Grid', 'Calendar', 'Timeline']);
+		click(byText(el, '.fg-segmented[data-fill] button', 'Timeline'));
+		expect(made.store.view).toMatchObject({ kind: ViewKind.Custom, customId: 'timeline' });
+		made.store.setViewKind(ViewKind.Custom, made.store.view.id, 'calendar');
+		expect(made.store.view.customId).toBe('calendar');
+		made.store.setViewKind(ViewKind.Grid);
+		expect(made.store.view.customId).toBeUndefined();
+	});
+
 	it('lists the custom layout under its label when a renderer is configured', () => {
 		const made = makeStore({ views: { custom: { label: 'Timeline', render: () => null } } });
 		expect(texts(open(made).el, '.fg-segmented[data-fill] button')).toEqual([

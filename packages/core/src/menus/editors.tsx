@@ -1057,8 +1057,16 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 	const hasCards = view.kind === ViewKind.Board || view.kind === ViewKind.Gallery;
 	const covers = view.kind === ViewKind.Gallery ? coverProperties(grid.properties) : [];
 	const card = view.card ?? { size: CardSize.Medium };
-	const kindLabel = (kind: ViewKind) =>
-		(kind === ViewKind.Custom && grid.config.views?.custom?.label) || grid.t(`viewKind.${kind}`);
+	// One choice per layout, and one per host layout of `views.custom`: "custom:<id>".
+	const choices = kinds.flatMap((kind) =>
+		kind === ViewKind.Custom
+			? store.customViews.map((c) => ({
+					value: `${kind}:${c.id}`,
+					label: c.config.label || grid.t(`viewKind.${kind}`),
+				}))
+			: [{ value: kind as string, label: grid.t(`viewKind.${kind}`) }]
+	);
+	const chosen = view.kind === ViewKind.Custom ? `${view.kind}:${store.customViewOf(view)?.id}` : view.kind;
 	const showRowHeight = isGrid && features.rowHeight.enabled;
 	const showWrap = isGrid && features.wrap;
 
@@ -1082,16 +1090,19 @@ function ViewSettingsBody({ data, menu }: { data: ViewData; menu: MenuCtx }) {
 					</label>
 				</div>
 			) : null}
-			{kinds.length > 1 && kinds.includes(view.kind) ? (
+			{choices.length > 1 && kinds.includes(view.kind) ? (
 				<div className="fg-menu-section" data-padded="">
 					<div className="fg-menu-field">
 						<span>{grid.t('layout')}</span>
 						<Segmented
 							fill
-							value={view.kind}
+							value={chosen}
 							label={grid.t('layout')}
-							options={kinds.map((kind) => ({ value: kind, label: kindLabel(kind) }))}
-							onChange={(kind) => grid.setViewKind(kind, view.id)}
+							options={choices}
+							onChange={(choice) => {
+								const [kind, customId] = choice.split(':') as [ViewKind, string | undefined];
+								store.setViewKind(kind, view.id, customId);
+							}}
 						/>
 					</div>
 				</div>

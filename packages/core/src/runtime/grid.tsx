@@ -58,12 +58,12 @@ function ViewBody<TRecord>({ store, layouts }: { store: GridStore<TRecord>; layo
 	const fallback = layouts[ViewKind.Grid];
 	switch (view.kind) {
 		case ViewKind.Custom: {
-			const custom = store.config.views?.custom;
+			const custom = store.customViewOf(view);
 			// A stored custom view outlives its renderer; fall back to the table.
 			if (!custom) return createElement(fallback, { key });
 			return (
-				<div key={key} className="fg-grid fg-custom-view">
-					{custom.render(view, store.ctx)}
+				<div key={`${key}:${custom.id}`} className="fg-grid fg-custom-view" data-custom={custom.id}>
+					{custom.config.render(view, store.ctx)}
 				</div>
 			);
 		}

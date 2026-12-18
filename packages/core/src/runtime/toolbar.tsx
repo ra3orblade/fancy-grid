@@ -44,9 +44,9 @@ function iconOf(item: ToolbarItem, fallback: ReactNode): ReactNode {
 
 // ── View tabs ───────────────────────────────────────────────────────────
 
-function viewIcon<TRecord>(store: GridStore<TRecord>, kind: ViewKind): ReactNode {
-	const own = kind === ViewKind.Custom ? store.config.views?.custom?.icon : undefined;
-	return <IconView spec={own ?? iconParam(store.config.icons, VIEW_ICONS[kind])} />;
+function viewIcon<TRecord>(store: GridStore<TRecord>, view: ViewState): ReactNode {
+	const own = store.customViewOf(view)?.config.icon;
+	return <IconView spec={own ?? iconParam(store.config.icons, VIEW_ICONS[view.kind])} />;
 }
 
 function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; view: ViewState; active: boolean }) {
@@ -71,7 +71,7 @@ function ViewTab<TRecord>({ store, view, active }: { store: GridStore<TRecord>; 
 				store.openMenu(GridMenu.ViewSettings, e.currentTarget, { viewId: view.id });
 			}}
 		>
-			{viewIcon(store, view.kind)}
+			{viewIcon(store, view)}
 			{view.name}
 		</button>
 	);

@@ -42,7 +42,8 @@ export interface GridCtx<TRecord = any> {
 	/** Layouts a view can be switched to: the `views.kinds` feature ∧ what the grid supports. */
 	viewKinds: ViewKind[];
 	/** Switch a view's layout. A board without grouping picks the first groupable property. */
-	setViewKind: (kind: ViewKind, viewId?: string) => void;
+	/** `customId` picks one of `views.custom` for `ViewKind.Custom`. */
+	setViewKind: (kind: ViewKind, viewId?: string, customId?: string) => void;
 	createView: (init?: Partial<ViewInit>) => ViewState;
 	duplicateView: (id: string) => ViewState | undefined;
 	removeView: (id: string) => void;
