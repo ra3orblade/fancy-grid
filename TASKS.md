@@ -24,6 +24,8 @@ What Swarm's grids need, and fancy-grid already has: read-only memory/store sour
 | SW-10 | Static table preset for small read-only tables, with selectable text | SW-1, SW-2 | done |
 | SW-11 | Store source under polling: replaced snapshots keep scroll, focus, menus and unchanged rows | | done |
 | SW-12 | Bundle weight: a grid-only import for bundlers without code splitting | | done |
+| SW-13 | Header cells follow the column's alignment | | todo |
+| SW-14 | A stylesheet for the grid-only entry | SW-12 | todo |
 
 ### SW-1 Auto height
 
@@ -120,6 +122,22 @@ Swarm builds its dashboard with `Bun.build({ format: "iife" })`: one file, no co
 - Measure where the 478 KB goes (dnd-kit, chart d3, layouts, menus).
 - Offer a grid-only entry (for example `@react-fancy-grid/core/grid`, or layouts registered through config) that leaves out the board, gallery, chart and graph layouts, plus dnd-kit when row and column reordering are off.
 - Add a size check to CI for both entries.
+
+### SW-13 Header cells follow the column's alignment
+
+Found while moving Swarm's 25 grids onto 0.2.0 (M11.16). A property with `align: Align.Right` right-aligns its body cells (`.fg-cell[data-align="right"]`) and its filter-row input (`.fg-filter-input[data-align]`), but not its header: `HeadCell` in `runtime/header.tsx` never reads `align`, so the header cell carries no `data-align`. A numeric column reads with its label at the left and its numbers at the right. Swarm's old `<table>` grid right-aligned both, and a host cannot fix this from outside, because nothing on the header says which columns are numeric.
+
+- The header cell gets `data-align` from the view's `ViewProperty.align`, falling back to the property's `align`. That is the same value the body cells use.
+- `.fg-head-cell[data-align="right"]` puts the name at the right (`justify-content: flex-end`), with the sort arrow before the name so the label's right edge lines up with the numbers. `Center` is handled the same way.
+- The caret (`HeaderClick.Sort`) and the resize handle stay where they are.
+- Test: a right-aligned number column's header has `data-align="right"`, and changing the alignment from the column menu moves header and body together.
+
+### SW-14 A stylesheet for the grid-only entry
+
+`runtime.css` ships whole: 61 KB of the grid plus board, gallery, chart, graph, calendar, timeline and card styles. A host that imports `@react-fancy-grid/core/grid` (SW-12) gets every byte of it: Swarm's minified `dashboard.css` grew from 60 KB to 106 KB when it imported it.
+
+- Split `runtime.css` by layout, the way the JS entries are: `@react-fancy-grid/core/grid.css` (tokens, root, toolbar, menus, grid and list layouts) and one file per other layout, with `runtime.css` still importing all of them.
+- Add the grid stylesheet to the CI size check next to the JS entries.
 
 ## Brainstorm adoption
 
