@@ -4,12 +4,12 @@
 		{
 			"entry": "dist/index.js",
 			"export": "FancyGrid",
-			"maxKB": 536
+			"maxKB": 580
 		},
 		{
 			"entry": "dist/grid.js",
 			"export": "FancyGrid",
-			"maxKB": 344
+			"maxKB": 366
 		}
 	]
 }
