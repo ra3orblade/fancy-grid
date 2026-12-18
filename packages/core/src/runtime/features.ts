@@ -23,6 +23,7 @@ import type { Feature, FeaturesConfig } from '../types/features';
 export interface ResolvedFeatures {
 	columnResize: boolean;
 	columnReorder: boolean;
+	columnRename: boolean;
 	columnVisibility: boolean;
 	frozen: { enabled: boolean; count: number; max: number; userConfigurable: boolean };
 	stickyHeader: boolean;
@@ -118,6 +119,7 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 	return {
 		columnResize: on(f.columnResize),
 		columnReorder: drag && on(f.columnReorder),
+		columnRename: on(f.columnRename),
 		columnVisibility: on(f.columnVisibility),
 		frozen: {
 			enabled: on(f.frozen),

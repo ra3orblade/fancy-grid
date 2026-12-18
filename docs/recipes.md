@@ -159,6 +159,18 @@ Without `maxHeight`, the rows scroll with the nearest scrolling ancestor (or the
 
 Flex columns share what the other columns leave of the viewport, by weight, within their `min` and `max`. `chrome.metrics.columnWidth.flex` gives every column without a `width.default` or `width.flex` of its own that weight (`width: { flex: 0 }` opts one out). Resizing one gives it a fixed width in the view; double-clicking the resize handle makes it flex again.
 
+## Column options per view
+
+```ts
+properties: [
+	{ key: 'points', label: 'Estimate' },
+	{ key: 'starred', iconOnly: true, width: 44 },
+	{ key: 'notes', wrap: true },
+]
+```
+
+A view's `ViewProperty` can rename its column (`label`; the property keeps its name, and other views do not see it), show the header as the property's icon alone (`iconOnly`; the name stays as its tooltip), or wrap that column's text (`wrap`; rows grow to fit and are measured). Users get the same from the column menu: Rename edits the header in place (Enter keeps, Escape cancels, an empty name or the property's own clears the label), behind `features.columnRename`. `chrome.rowNumbers` numbers the rows in the gutter. Child rows get no number, and where the gutter has checkboxes the number gives way to the checkbox on hover and selection.
+
 ## Pinned edge columns
 
 ```ts

@@ -5,6 +5,7 @@
 
 import {
 	ArrowDown,
+	ArrowElbowDownLeft,
 	ArrowLineLeft,
 	ArrowSquareOut,
 	ArrowUp,
@@ -36,7 +37,9 @@ import {
 	MagnifyingGlass,
 	Minus,
 	Paperclip,
+	PencilSimple,
 	Phone,
+	Placeholder,
 	Plus,
 	Rows,
 	Shapes,
@@ -116,6 +119,9 @@ export const DEFAULT_ICONS: Record<GridIcon, IconComponent> = {
 	[GridIcon.ZoomIn]: icon(Plus),
 	[GridIcon.ZoomOut]: icon(Minus),
 	[GridIcon.ZoomFit]: icon(ArrowsOut),
+	[GridIcon.Rename]: icon(PencilSimple),
+	[GridIcon.Wrap]: icon(ArrowElbowDownLeft),
+	[GridIcon.IconOnly]: icon(Placeholder),
 };
 
 export const KIND_ICONS: Record<PropertyKind, GridIcon> = {

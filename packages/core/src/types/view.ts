@@ -33,6 +33,12 @@ export interface ViewProperty {
 	width?: number;
 	align?: Align;
 	aggregate?: AggregateKind;
+	/** This view's name for the column. Unset: the property's name. */
+	label?: string;
+	/** The header shows the property's icon alone (the name stays its tooltip and label). */
+	iconOnly?: boolean;
+	/** Wrap this column's text, whatever `ViewState.wrap` says; rows grow to fit. */
+	wrap?: boolean;
 }
 
 export interface FilterRule {

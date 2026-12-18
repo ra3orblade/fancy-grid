@@ -82,6 +82,8 @@ export interface GridState<TRecord = any> {
 	selection: string[];
 	/** The current record when `GridConfig.currentRecordId` does not control it. */
 	currentRecordId: string | null;
+	/** Column whose header is being renamed. */
+	renamingColumn: string | null;
 	activeCell: CellAddress | null;
 	range: CellRange | null;
 	editing: EditingState | null;
@@ -193,6 +195,7 @@ export class GridStore<TRecord = any> {
 			error: null,
 			selection: [],
 			currentRecordId: null,
+			renamingColumn: null,
 			activeCell: null,
 			range: null,
 			editing: null,
@@ -389,8 +392,34 @@ export class GridStore<TRecord = any> {
 	/** Leading column with the drag handle and row checkbox; 0 when neither is on. */
 	get gutterWidth(): number {
 		const { rowSelection, rowReorder } = this.features;
-		return (rowSelection.enabled && rowSelection.checkboxColumn) || rowReorder ? this.metrics.gutterWidth : 0;
+		const used =
+			(rowSelection.enabled && rowSelection.checkboxColumn) || rowReorder || !!this.config.chrome?.rowNumbers;
+		return used ? this.metrics.gutterWidth : 0;
 	}
+
+	/** This view's name for a column (`ViewProperty.label`), else the property's. */
+	columnLabel = (key: string): string => {
+		const label = this.view.properties.find((p) => p.key === key)?.label;
+		return label || String(this.propMap.get(key)?.name ?? key);
+	};
+
+	/** Begin renaming a column in its header (`features.columnRename`). */
+	startColumnRename = (key: string): void => {
+		if (this.features.columnRename) this.set({ renamingColumn: key });
+	};
+
+	/** Commit a header rename: empty or the property's own name clears the label. */
+	finishColumnRename = (key: string, value: string | null): void => {
+		if (this.state.renamingColumn !== key) return;
+		this.set({ renamingColumn: null });
+		if (value === null) return;
+		const name = value.trim();
+		const own = String(this.propMap.get(key)?.name ?? '');
+		this.updateColumn(key, { label: name && name !== own ? name : undefined });
+	};
+
+	/** Rows are numbered from 1 among top-level records; child rows have none. */
+	rowNumber = (lineId: string): number | undefined => this.lineIndexMemo(this.lines).numbers.get(lineId);
 
 	get layout(): ColumnsLayout<TRecord> {
 		const view = this.view;
@@ -501,11 +530,13 @@ export class GridStore<TRecord = any> {
 	private lineIndexMemo = memo((lines: Line<TRecord>[]) => {
 		const byId = new Map<string, RecordLine<TRecord>>();
 		const firstOfRecord = new Map<string, RecordLine<TRecord>>();
+		const numbers = new Map<string, number>();
 		for (const line of recordLines(lines)) {
 			byId.set(line.id, line);
 			if (!firstOfRecord.has(line.recordId)) firstOfRecord.set(line.recordId, line);
+			if (!line.depth) numbers.set(line.id, numbers.size + 1);
 		}
-		return { byId, firstOfRecord };
+		return { byId, firstOfRecord, numbers };
 	});
 
 	lineOf(cell: { recordId: string; lineId?: string }): RecordLine<TRecord> | undefined {

@@ -48,6 +48,32 @@ function startResize<TRecord>(e: ReactPointerEvent, store: GridStore<TRecord>, c
 	window.addEventListener('pointercancel', end);
 }
 
+/** The header's name as an input while the column is renamed (`features.columnRename`). */
+function RenameInput<TRecord>({
+	store,
+	columnKey,
+	label,
+}: { store: GridStore<TRecord>; columnKey: string; label: string }) {
+	return (
+		<input
+			className="fg-head-rename"
+			defaultValue={label}
+			aria-label={store.t('renameColumn')}
+			// biome-ignore lint/a11y/noAutofocus: the user asked to rename this column
+			autoFocus
+			onFocus={(e) => e.currentTarget.select()}
+			onClick={(e) => e.stopPropagation()}
+			onPointerDown={(e) => e.stopPropagation()}
+			onKeyDown={(e) => {
+				e.stopPropagation();
+				if (e.key === 'Enter') store.finishColumnRename(columnKey, e.currentTarget.value);
+				else if (e.key === 'Escape') store.finishColumnRename(columnKey, null);
+			}}
+			onBlur={(e) => store.finishColumnRename(columnKey, e.currentTarget.value)}
+		/>
+	);
+}
+
 function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: HeadCellProps<TRecord>) {
 	const item = useDrag().useSortableItem(column.key, !sortable);
 	const sort = store.view.sorts.find((s) => s.key === column.key);
@@ -56,6 +82,7 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 	const sorts = store.sortsOnHeaderClick(column.key);
 	const openMenu = (anchor: Element) => store.openMenu(GridMenu.PropertyEdit, anchor, { key: column.key });
 	const hasMenu = store.config.menus?.[GridMenu.PropertyEdit] !== false;
+	const label = store.columnLabel(column.key);
 
 	return (
 		<div
@@ -70,6 +97,7 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 			data-frozen-last={lastFrozen || undefined}
 			data-dragging={item.dragging || undefined}
 			data-sorts={sorts || undefined}
+			title={column.view.iconOnly ? label : undefined}
 			{...item.props}
 			tabIndex={sorts ? 0 : undefined}
 			onClick={(e) => (sorts ? store.sortByHeader(column.key, e.shiftKey) : openMenu(e.currentTarget))}
@@ -85,7 +113,13 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 			}}
 		>
 			<PropertyIcon property={column.property} icons={store.config.icons} />
-			<span className="fg-head-name">{column.property.name}</span>
+			{store.getState().renamingColumn === column.key ? (
+				<RenameInput store={store} columnKey={column.key} label={label} />
+			) : (
+				<span className="fg-head-name" data-icon-only={column.view.iconOnly || undefined}>
+					{label}
+				</span>
+			)}
 			{sort ? (
 				<span className="fg-head-sort" aria-hidden="true">
 					{sort.direction === SortDirection.Asc ? (
@@ -99,7 +133,7 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 				<button
 					type="button"
 					className="fg-head-menu"
-					aria-label={store.t('columnMenu', { name: column.property.name })}
+					aria-label={store.t('columnMenu', { name: label })}
 					tabIndex={-1}
 					onPointerDown={(e) => e.stopPropagation()}
 					onClick={(e) => {

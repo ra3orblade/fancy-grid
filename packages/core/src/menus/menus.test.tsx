@@ -2,7 +2,8 @@ import type { MenuConfig } from '@react-fancy-menus/core';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flattenRules } from '../engine/filter';
-import { byText, change, cleanup, click, makeStore, press, render, texts } from '../test/dom';
+import { GridView } from '../runtime/grid-view';
+import { byText, change, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
 import {
 	AggregateKind,
 	Align,
@@ -75,6 +76,9 @@ describe('column menu', () => {
 			'desc',
 			'filter',
 			'calculate',
+			'rename',
+			'icon-only',
+			'wrap',
 			'align-left',
 			'align-center',
 			'align-right',
@@ -91,6 +95,41 @@ describe('column menu', () => {
 		expect(idsOf(items(propertyEditMenu, made, { key: 'points' }))).not.toContain('group');
 	});
 
+	it('renames a column for this view, shows it as an icon, and wraps it', () => {
+		const made = makeStore();
+		const { store } = made;
+		const el = render(withStore(store, <GridView />));
+		const head = () => el.querySelector<HTMLElement>('.fg-head-cell[data-key="points"]')!;
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		const input = head().querySelector<HTMLInputElement>('.fg-head-rename')!;
+		expect(input.value).toBe('Points');
+		input.value = 'Estimate';
+		press(input, 'Enter');
+		expect(store.view.properties.find((p) => p.key === 'points')!.label).toBe('Estimate');
+		expect(head().querySelector('.fg-head-name')!.textContent).toBe('Estimate');
+		// The property itself keeps its name; another view does not see the label.
+		expect(store.getProperty('points')!.name).toBe('Points');
+		// Escape keeps it; clearing it, or giving the property's own name, removes it.
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		press(head().querySelector('.fg-head-rename')!, 'Escape');
+		expect(store.columnLabel('points')).toBe('Estimate');
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'rename', made));
+		const again = head().querySelector<HTMLInputElement>('.fg-head-rename')!;
+		again.value = ' Points ';
+		press(again, 'Enter');
+		expect(store.view.properties.find((p) => p.key === 'points')!.label).toBeUndefined();
+
+		act(() => run(items(propertyEditMenu, made, { key: 'points' }), 'icon-only', made));
+		expect(head().querySelector('.fg-head-name[data-icon-only]')).not.toBeNull();
+		expect(head().getAttribute('title')).toBe('Points');
+		act(() => run(items(propertyEditMenu, made, { key: 'name' }), 'wrap', made));
+		const row = el.querySelector<HTMLElement>('.fg-body > .fg-row[data-line]')!;
+		expect(row.querySelector('[data-key="name"]')!.hasAttribute('data-wrap')).toBe(true);
+		expect(row.querySelector('[data-key="points"]')!.hasAttribute('data-wrap')).toBe(false);
+		// Wrapping rows are measured, not fixed.
+		expect(row.style.height).toBe('');
+	});
+
 	it('loses the entries of features that are off', () => {
 		const made = makeStore({
 			features: {
@@ -100,9 +139,12 @@ describe('column menu', () => {
 				aggregates: false,
 				frozen: false,
 				columnVisibility: false,
+				columnRename: false,
+				wrap: false,
 			},
 		});
 		expect(idsOf(items(propertyEditMenu, made, { key: 'status' }))).toEqual([
+			'icon-only',
 			'align-left',
 			'align-center',
 			'align-right',

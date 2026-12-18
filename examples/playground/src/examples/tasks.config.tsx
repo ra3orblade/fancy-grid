@@ -81,7 +81,8 @@ export const tasksGrid = defineGrid<Task>({
 					{ key: 'status' },
 					{ key: 'tags' },
 					{ key: 'owner' },
-					{ key: 'points', aggregate: AggregateKind.Sum },
+					// This view's own name for the column (ViewProperty.label).
+					{ key: 'points', aggregate: AggregateKind.Sum, label: 'Estimate' },
 					{ key: 'due' },
 					{ key: 'done', aggregate: AggregateKind.PercentNotEmpty },
 					{ key: 'url' },
@@ -156,7 +157,7 @@ export const tasksGrid = defineGrid<Task>({
 				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
 			},
 		],
-		storage: { key: 'playground.tasks.views.v4' },
+		storage: { key: 'playground.tasks.views.v5' },
 		// A computed cover, offered in the gallery settings beside the file property.
 		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
@@ -207,8 +208,8 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		},
 	},
-	// An icon before the title of finished tasks.
-	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null) },
+	// An icon before the title of finished tasks; row numbers in the gutter.
+	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null), rowNumbers: true },
 	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
 	lifecycle: {
 		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),

@@ -131,6 +131,8 @@ export interface FeaturesConfig {
 	columnResize?: Feature;
 	columnReorder?: Feature;
 	columnVisibility?: Feature;
+	/** Rename a column for one view (`ViewProperty.label`), from its menu. Default on. */
+	columnRename?: Feature;
 	frozen?: Feature<FrozenOptions>;
 	stickyHeader?: Feature;
 	rowSelection?: Feature<RowSelectionOptions>;

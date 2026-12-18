@@ -591,6 +591,36 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Column options per view (label, icon only, wrap) and row numbers ──
+{
+	const page = await open('tasks');
+	expect(
+		'columns: the view names the column its own way',
+		await page.$$eval('.fg-head-cell .fg-head-name', (l) => l.map((e) => e.textContent)),
+		(names) => names.includes('Estimate') && !names.includes('Points')
+	);
+	const numbers = await page.$$eval('.fg-body > .fg-row[data-line] .fg-row-number', (l) =>
+		l.slice(0, 3).map((e) => e.textContent)
+	);
+	expect('columns: rows are numbered', numbers, ['1', '2', '3']);
+	// Rename from the column menu.
+	await page.click('.fg-head-cell[data-key="name"]', { button: 'right' });
+	await page.waitForSelector('.fm-row');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fm-row')].find((r) => r.textContent.trim() === 'Rename').click()
+	);
+	await page.waitForSelector('.fg-head-rename');
+	await page.keyboard.type('Task');
+	await page.keyboard.press('Enter');
+	await sleep(150);
+	expect(
+		'columns: renamed from the header',
+		await page.$eval('.fg-head-cell[data-key="name"] .fg-head-name', (e) => e.textContent),
+		'Task'
+	);
+	await page.close();
+}
+
 // ── Rows open in place (views.expansion) ─────────────────────────────
 {
 	const page = await open('tasks');

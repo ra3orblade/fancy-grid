@@ -893,3 +893,24 @@ describe('record icons and card covers', () => {
 		expect(el.querySelector('.fg-gallery')!.hasAttribute('data-aspect')).toBe(false);
 	});
 });
+
+describe('chrome.rowNumbers', () => {
+	it('numbers top-level rows in the gutter, child rows not', () => {
+		const { el, store } = mount({
+			chrome: { rowNumbers: true },
+			features: { rowSelection: false, rowReorder: false },
+			views: {
+				expansion: { getChildren: (t: { id: string }) => (t.id === 'a' ? [{ ...tasks[1]!, id: 'a1' }] : []) },
+			},
+		});
+		expect(store.gutterWidth).toBeGreaterThan(0);
+		act(() => store.toggleExpanded('a'));
+		const numbers = [...el.querySelectorAll('.fg-body > .fg-row[data-line] .fg-gutter')].map((g) => g.textContent);
+		expect(numbers.slice(0, 4)).toEqual(['1', '', '2', '3']);
+	});
+
+	it('leaves the gutter out when nothing uses it', () => {
+		const { store } = mount({ features: { rowSelection: false, rowReorder: false } });
+		expect(store.gutterWidth).toBe(0);
+	});
+});

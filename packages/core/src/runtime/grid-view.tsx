@@ -230,7 +230,7 @@ function Cell<TRecord>({
 			data-frozen={column.frozen || undefined}
 			data-frozen-last={lastFrozen || undefined}
 			data-readonly={!editable || undefined}
-			data-wrap={wrap || undefined}
+			data-wrap={(wrap && (store.view.wrap || column.view.wrap)) || undefined}
 			data-primary={property.primary || undefined}
 		>
 			{property.primary ? <RowTree store={store} line={line} /> : null}
@@ -339,6 +339,11 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 		>
 			{gutter ? (
 				<div className="fg-gutter" style={{ width: gutter }}>
+					{store.config.chrome?.rowNumbers ? (
+						<span className="fg-row-number" aria-hidden="true">
+							{store.rowNumber(line.id)}
+						</span>
+					) : null}
 					{p.canDrag ? (
 						<span
 							className="fg-handle"
@@ -488,7 +493,8 @@ export function GridView<TRecord = any>() {
 	const lead = gutter + layout.pinStartWidth;
 	const tail = layout.tailWidth;
 	const width = lead + layout.totalWidth + tail;
-	const wrap = features.wrap && view.wrap;
+	// A wrapping column makes rows as tall as their text, so they are measured.
+	const wrap = features.wrap && (view.wrap || view.properties.some((p) => p.visible && p.wrap));
 	const rowHeight = metrics.rowHeights[store.rowHeight];
 	const showFooter = store.canAggregate;
 	const filterRow = store.filterRowVisible;

@@ -425,4 +425,7 @@ export enum GridIcon {
 	ZoomIn = 'zoomIn',
 	ZoomOut = 'zoomOut',
 	ZoomFit = 'zoomFit',
+	Rename = 'rename',
+	Wrap = 'wrap',
+	IconOnly = 'iconOnly',
 }

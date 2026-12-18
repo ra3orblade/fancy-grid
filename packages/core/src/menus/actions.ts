@@ -112,6 +112,33 @@ export const propertyEditMenu = actionMenu<PropertyData>(
 		}
 
 		const layout: ActionItem[] = [];
+		if (features.columnRename) {
+			layout.push({
+				id: 'rename',
+				name: t('renameColumn'),
+				icon: iconParam(grid.config.icons, GridIcon.Rename),
+				run: (g) => {
+					g.closeMenus();
+					store.startColumnRename(key);
+				},
+			});
+		}
+		layout.push({
+			id: 'icon-only',
+			name: t('iconOnly'),
+			icon: iconParam(grid.config.icons, GridIcon.IconOnly),
+			checked: !!column.view.iconOnly,
+			run: (g) => g.updateColumn(key, { iconOnly: !column.view.iconOnly || undefined }),
+		});
+		if (features.wrap) {
+			layout.push({
+				id: 'wrap',
+				name: t('wrapColumn'),
+				icon: iconParam(grid.config.icons, GridIcon.Wrap),
+				checked: !!column.view.wrap,
+				run: (g) => g.updateColumn(key, { wrap: !column.view.wrap || undefined }),
+			});
+		}
 		const current =
 			column.view.align ?? property.align ?? (property.kind === PropertyKind.Number ? Align.Right : Align.Left);
 		const alignIcons = {
@@ -332,7 +359,7 @@ export const propertyListMenu: MenuConfig<GridMenuData, any, PropertyItem> = def
 					return [
 						{
 							id: vp.key,
-							name: property.name,
+							name: vp.label || property.name,
 							visible: vp.visible,
 							primary: !!property.primary,
 							icon: propertyIcon(property, 14, grid.config.icons),
