@@ -6,6 +6,7 @@ import { DEFAULT_FILTER_ROW_CONDITIONS } from '../engine/filter';
 import { DEFAULT_DATE_BUCKETS, DEFAULT_GROUP_KINDS, DEFAULT_GROUP_ORDERS } from '../engine/group';
 import {
 	DateBucket,
+	DragModifier,
 	type FilterCondition,
 	GroupOrder,
 	HeaderClick,
@@ -27,6 +28,7 @@ export interface ResolvedFeatures {
 	stickyHeader: boolean;
 	rowSelection: { enabled: boolean; mode: SelectionMode; checkboxColumn: boolean };
 	rowReorder: boolean;
+	externalDrag: { enabled: boolean; modifier: DragModifier; accept: string[] | undefined };
 	cellNavigation: boolean;
 	rangeSelection: boolean;
 	clipboard: { copy: boolean; paste: boolean; cut: boolean; copyHeaders: boolean };
@@ -103,6 +105,7 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 	const clipboard = opts(f.clipboard);
 	const clipboardOn = on(f.clipboard);
 	const grouping = opts(f.grouping);
+	const externalDrag = opts(f.externalDrag);
 	const create = opts(f.inlineCreate);
 	const search = opts(f.search);
 	const rowHeight = opts(f.rowHeight);
@@ -128,6 +131,11 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 			checkboxColumn: selection.checkboxColumn ?? true,
 		},
 		rowReorder: drag && on(f.rowReorder),
+		externalDrag: {
+			enabled: on(f.externalDrag),
+			modifier: externalDrag.modifier ?? DragModifier.Alt,
+			accept: externalDrag.accept,
+		},
 		cellNavigation: on(f.cellNavigation),
 		rangeSelection: on(f.rangeSelection) && on(f.cellNavigation),
 		clipboard: {

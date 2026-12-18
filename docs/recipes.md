@@ -216,6 +216,23 @@ menus: {
 
 A replacement receives `{ grid, rev, ... }` as menu data, where `grid` is the `GridCtx`. `actionMenu(id, getItems)` and `customMenu(id, render)` build one in a few lines; inside a custom body, call `useMenuGrid(data)` so it re-renders when the grid changes.
 
+## Drag records out, drop things in
+
+```ts
+features: { externalDrag: { modifier: DragModifier.Alt, accept: ['Files', 'application/x-object'] } },
+lifecycle: {
+	onRecordDragStart: (records, dataTransfer) => {
+		dataTransfer.setData('application/x-object', JSON.stringify(records.map((r) => r.id)));
+	},
+	onRecordDrop: ({ recordId, groupId }, dataTransfer, ctx) => moveInto(recordId ?? groupId, dataTransfer),
+	onExternalDrop: (dataTransfer, { groupId }, ctx) => upload(dataTransfer.files, groupId),
+}
+```
+
+These are native (HTML5) drags, separate from reordering, so they reach other apps and the OS, and work without a drag module (the grid-only entry). A record drags out from where nothing else claims the press: a list or board that does not reorder, or a grid without cell navigation. Elsewhere, hold `modifier` at the press (default Alt). It carries the selection when the record is part of it, and returning `false` from `onRecordDragStart` cancels it.
+
+A drag over a record (a row or card) or a group header is for `onRecordDrop`; anywhere else in the view it is for `onExternalDrop`, with the board column under the pointer as `groupId`. Without `onRecordDrop`, drops on records go to `onExternalDrop` as well. Where it would land carries `data-drop-target`. `accept` limits the `DataTransfer.types` taken; `externalDrag: false` turns it all off.
+
 ## Your own record menu
 
 ```ts

@@ -4,6 +4,9 @@
  * keys stay with the grid, and rows are measured after paint. A click or
  * the arrow keys make a message current (`RowOpenTrigger.RowClick`), and
  * `onCurrentRecordChange` shows it in the pane beside the list.
+ * Messages drag out as text (`onRecordDragStart`); anything dropped on a
+ * message flags it (`onRecordDrop`), and files dropped on the list become
+ * messages (`onExternalDrop`).
  */
 
 import { PropertyKind, RowOpenTrigger, SourceKind, ViewKind, defineGrid } from '@react-fancy-grid/core';
@@ -87,6 +90,17 @@ export const inboxGrid = defineGrid<Message>({
 				'[inbox] context menu',
 				records.map((m) => m.id)
 			),
+		onRecordDragStart: (records, dt) => {
+			dt.setData('text/plain', records.map((m) => `${m.from}: ${m.subject}`).join('\n'));
+			dt.effectAllowed = 'copy';
+		},
+		onRecordDrop: (target, _dt, ctx) => {
+			if (target.recordId) ctx.setValue(target.recordId, 'flagged', true);
+		},
+		onExternalDrop: (dt, _target, ctx) => {
+			for (const file of dt.files)
+				void ctx.createRecord({ subject: file.name, from: 'You', snippet: `${file.size} bytes` });
+		},
 	},
 });
 

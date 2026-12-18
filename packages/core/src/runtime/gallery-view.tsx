@@ -11,6 +11,7 @@ import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, 
 import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
 import { useRowScroll } from './scroll-target';
 
 const GAP = 12;
@@ -28,6 +29,8 @@ export function GalleryView<TRecord = any>() {
 	const cover = view.card?.coverKey ? (store.getProperty(view.card.coverKey) ?? null) : null;
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A card's press belongs to the reorder drag when there is one.
+	const nativeDrag = useNativeDrag(store, rootRef, () => store.canReorder);
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -96,6 +99,7 @@ export function GalleryView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid fg-gallery"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell

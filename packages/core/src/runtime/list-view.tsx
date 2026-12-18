@@ -10,6 +10,7 @@ import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useLoadMore, 
 import { DropZone, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
 import { useRowScroll } from './scroll-target';
 
 export function ListView<TRecord = any>() {
@@ -21,6 +22,8 @@ export function ListView<TRecord = any>() {
 	const columns = store.layout.columns;
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A card's press belongs to the reorder drag when there is one.
+	const nativeDrag = useNativeDrag(store, rootRef, () => store.canReorder);
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -67,6 +70,7 @@ export function ListView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid fg-list"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
@@ -136,6 +140,7 @@ export function ListView<TRecord = any>() {
 											key={line.id}
 											className="fg-row fg-group"
 											style={style}
+											data-group-header={line.group.id}
 											data-collapsed={line.collapsed || undefined}
 										>
 											<GroupToggle store={store} group={line.group} collapsed={line.collapsed} />

@@ -51,6 +51,7 @@ import { HeaderRow } from './header';
 import { useGridStore, useStoreState } from './hooks';
 import { Glyph } from './icons';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
 import { useRowScroll } from './scroll-target';
 import type { EditingState, GridStore } from './store';
 
@@ -466,6 +467,14 @@ export function GridView<TRecord = any>() {
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A cell's press belongs to cell navigation, the handle's to the reorder drag.
+	const nativeDrag = useNativeDrag(
+		store,
+		rootRef,
+		(target) =>
+			(store.features.cellNavigation && !!target.closest('[data-key]')) ||
+			(store.canReorder && !!target.closest('.fg-handle'))
+	);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
 	const { metrics } = store;
@@ -750,6 +759,7 @@ export function GridView<TRecord = any>() {
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
@@ -854,6 +864,7 @@ export function GridView<TRecord = any>() {
 												key={line.id}
 												className="fg-row fg-group"
 												style={style}
+												data-group-header={line.group.id}
 												data-collapsed={line.collapsed || undefined}
 											>
 												<button

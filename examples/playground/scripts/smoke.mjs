@@ -577,6 +577,39 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Native drag across the grid's edge (onRecordDragStart, onRecordDrop) ──
+{
+	const page = await open('inbox');
+	const center = (i) =>
+		page.$$eval(
+			'.fg-list-row',
+			(l, i) => {
+				const r = l[i].getBoundingClientRect();
+				return { x: r.x + 40, y: r.y + r.height / 2 };
+			},
+			i
+		);
+	const flagged = (i) => page.$$eval('.fg-list-row', (l, i) => !!l[i].querySelector('.message-flag'), i);
+	const before = await flagged(2);
+	await page.setDragInterception(true);
+	const from = await center(1);
+	const to = await center(2);
+	const data = await page.mouse.drag(from, to);
+	expect('native drag: carries what the host put on it', data.items[0]?.data, (d) => /^.+: .+$/.test(d ?? ''));
+	await page.mouse.dragEnter(to, data);
+	await page.mouse.dragOver(to, data);
+	expect(
+		'native drag: marks the record it would land on',
+		await page.$$eval('.fg-list-row[data-drop-target]', (l) => l.length),
+		1
+	);
+	await page.mouse.drop(to, data);
+	await sleep(200);
+	expect('native drag: dropping on a record reaches the host', [before, await flagged(2)], [false, true]);
+	expect('native drag: the mark goes with the drop', await page.$$eval('[data-drop-target]', (l) => l.length), 0);
+	await page.close();
+}
+
 // ── A grid inside a page: auto height, flex and pinned columns ─────────
 {
 	const page = await open('embedded');

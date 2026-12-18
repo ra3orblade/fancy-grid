@@ -74,6 +74,16 @@ export enum RelativeSpan {
 	Previous30 = 'previous30',
 }
 
+/** Key held at the press that starts a native drag where the layout would otherwise select or reorder. */
+export enum DragModifier {
+	Alt = 'alt',
+	Shift = 'shift',
+	Meta = 'meta',
+	Ctrl = 'ctrl',
+	/** No key: a native drag starts only where nothing else claims the press. */
+	None = 'none',
+}
+
 /** How the groups of a grouped view are ordered. */
 export enum GroupOrder {
 	/** The natural order (options, dates, `group.compare`), then `GroupByState.order`. */

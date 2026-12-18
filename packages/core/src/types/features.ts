@@ -5,6 +5,7 @@
 
 import type {
 	DateBucket,
+	DragModifier,
 	FilterCondition,
 	GroupOrder,
 	HeaderClick,
@@ -113,6 +114,19 @@ export interface InteractiveContentOptions {
 	selector?: string;
 }
 
+/** Native (HTML5) drag and drop across the grid's edge: `lifecycle.onRecordDragStart`, `onRecordDrop`, `onExternalDrop`. */
+export interface ExternalDragOptions {
+	/**
+	 * Held at the press, starts a native drag of the record where the press
+	 * would otherwise select cells or reorder rows. Without it a native drag
+	 * starts only where nothing else claims the press (a list without
+	 * reordering, a grid without cell navigation). Default `DragModifier.Alt`.
+	 */
+	modifier?: DragModifier;
+	/** `DataTransfer.types` a drop must carry, e.g. `['Files']`. Default: any. */
+	accept?: string[];
+}
+
 export interface FeaturesConfig {
 	columnResize?: Feature;
 	columnReorder?: Feature;
@@ -121,6 +135,8 @@ export interface FeaturesConfig {
 	stickyHeader?: Feature;
 	rowSelection?: Feature<RowSelectionOptions>;
 	rowReorder?: Feature;
+	/** Native drags of records out of the grid and drops into it, for the lifecycle hooks that handle them. Default on. */
+	externalDrag?: Feature<ExternalDragOptions>;
 	cellNavigation?: Feature;
 	rangeSelection?: Feature;
 	clipboard?: Feature<ClipboardOptions>;

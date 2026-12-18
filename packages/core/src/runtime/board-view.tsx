@@ -24,6 +24,7 @@ import { AddButton, Card, GroupToggle, activeCellId, cardHandlers, useViewWiring
 import { type DndState, useDrag } from './drag';
 import { useGridStore, useStoreState } from './hooks';
 import { handleCopy, handleGridKeyDown, handlePaste } from './keyboard';
+import { useNativeDrag } from './native-drag';
 import type { GridState, GridStore } from './store';
 
 const GAP = 12;
@@ -99,7 +100,7 @@ function BoardColumn<TRecord>(p: ColumnProps<TRecord>) {
 			data-collapsed={p.collapsed || undefined}
 			data-drop-target={dropHere ? '' : undefined}
 		>
-			<div className="fg-board-head">
+			<div className="fg-board-head" data-group-header={group.id}>
 				<GroupToggle store={store} group={group} collapsed={p.collapsed} />
 			</div>
 			{p.collapsed ? null : (
@@ -162,6 +163,8 @@ function Board<TRecord>({
 	const columnWidth = store.metrics.boardColumnWidth[size];
 	const idPrefix = `fg${useId().replace(/[^\w-]/g, '')}`;
 	const rootRef = useRef<HTMLDivElement>(null);
+	// A card's press belongs to the reorder drag when there is one.
+	const nativeDrag = useNativeDrag(store, rootRef, () => store.canReorder);
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	const scrollers = useRef(new Map<string, ScrollToLine<TRecord>>());
 	const byGroup = useMemo(() => linesByGroup(lines), [lines]);
@@ -196,6 +199,7 @@ function Board<TRecord>({
 			{(dnd) => (
 				<div
 					ref={rootRef}
+					{...nativeDrag}
 					className="fg-grid fg-board"
 					role="grid"
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a grid is a composite widget; it holds focus and points at the active cell
