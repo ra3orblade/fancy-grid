@@ -616,6 +616,64 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Board lanes (GroupByState.laneKey) ────────────────────────────────
+{
+	const page = await open('tasks');
+	await page.evaluate(() =>
+		[...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.trim() === 'Lanes')?.click()
+	);
+	await page.waitForSelector('.fg-board-lane');
+	await sleep(300);
+	await page.screenshot({ path: `${process.env.SHOTS ?? '/tmp'}/lanes.png` });
+	const lanes = () =>
+		page.$$eval('.fg-board-lane', (l) =>
+			l.map((lane) => ({
+				id: lane.dataset.lane,
+				name: lane.querySelector('.fg-board-lane-head').textContent,
+				cards: lane.querySelectorAll('.fg-card').length,
+			}))
+		);
+	const first = await lanes();
+	expect(
+		'lanes: one per owner, with names',
+		first.map((l) => l.name),
+		(n) => n.length >= 3 && n[0].startsWith('Ada Novak')
+	);
+	expect(
+		'lanes: every lane has cells and cards',
+		first.every((l) => l.cards > 0),
+		true
+	);
+	const heads = await page.$$eval('.fg-board-heads .fg-board-head', (l) => l.length);
+	const cells = await page.$eval('.fg-board-lane', (l) => l.querySelectorAll('.fg-board-column').length);
+	expect('lanes: each lane repeats the columns', cells, heads);
+
+	// Drag the first card of the first lane into the second lane's first column.
+	const count = () => page.$$eval('.fg-board-lane-head .fg-group-count', (l) => l.map((e) => Number(e.textContent)));
+	const before = await count();
+	const from = await (await page.$('.fg-board-lane:nth-child(1) .fg-card')).boundingBox();
+	const to = await (await page.$('.fg-board-lane:nth-child(2) .fg-board-column .fg-card')).boundingBox();
+	await page.mouse.move(from.x + 60, from.y + 12);
+	await page.mouse.down();
+	await page.mouse.move(from.x + 90, from.y + 30, { steps: 3 });
+	await page.mouse.move(to.x + 60, to.y + 8, { steps: 8 });
+	await sleep(100);
+	expect(
+		'lanes: the drop is marked in the other lane',
+		await page.$$eval('.fg-board-lane:nth-child(2) .fg-card[data-drop]', (l) => l.length),
+		1
+	);
+	await page.mouse.up();
+	await sleep(300);
+	const after = await count();
+	expect(
+		'lanes: dragging into another lane changes the lane property',
+		[after[0] - before[0], after[1] - before[1]],
+		[-1, 1]
+	);
+	await page.close();
+}
+
 // ── Column options per view (label, icon only, wrap) and row numbers ──
 {
 	const page = await open('tasks');

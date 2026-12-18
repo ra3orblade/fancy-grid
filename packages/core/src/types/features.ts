@@ -54,6 +54,8 @@ export interface GroupingOptions {
 	dateBuckets?: DateBucket[];
 	/** Group orders offered. Default every `GroupOrder`; fewer than two hides the choice. */
 	orders?: GroupOrder[];
+	/** Board swimlanes (`GroupByState.laneKey`), in the group menu. Default true. */
+	lanes?: boolean;
 }
 
 export interface InlineCreateOptions {

@@ -237,6 +237,7 @@ describe('aggregate, group and row menus', () => {
 			`order:${GroupOrder.Manual}`,
 			`order:${GroupOrder.CountAsc}`,
 			`order:${GroupOrder.CountDesc}`,
+			'hide-empty',
 		]);
 		run(items(groupMenu, made), `order:${GroupOrder.CountDesc}`, made);
 		const counts = store.getState().groups!.map((g) => g.count);
@@ -258,10 +259,46 @@ describe('aggregate, group and row menus', () => {
 		expect(store.getState().groups!.length).toBeLessThan(days);
 	});
 
+	it('offers lanes on a board, by properties a card has one value of', () => {
+		const made = makeStore({
+			views: {
+				initial: [
+					{
+						id: 'v',
+						name: 'B',
+						kind: ViewKind.Board,
+						groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
+					},
+				],
+			},
+		});
+		const lanes = () => idsOf(items(groupMenu, made)).filter((id) => id.startsWith('lane:'));
+		expect(lanes()).toEqual(['lane:', 'lane:done']);
+		run(items(groupMenu, made), 'lane:done', made);
+		expect(made.store.view.groupBy!.laneKey).toBe('done');
+		// Grouping by another property keeps the lanes, unless it is the lane property.
+		made.store.setGroupBy('tags');
+		expect(made.store.view.groupBy!.laneKey).toBe('done');
+		made.store.setGroupBy('done');
+		expect(made.store.view.groupBy!.laneKey).toBeUndefined();
+
+		run(items(groupMenu, made), 'hide-empty', made);
+		expect(made.store.view.groupBy!.hideEmpty).toBe(true);
+		expect(lanes()).toEqual(['lane:', 'lane:status']);
+		// Not on other layouts, nor with the feature off.
+		made.store.setViewKind(ViewKind.Grid);
+		expect(lanes()).toEqual([]);
+		const off = makeStore({
+			features: { grouping: { lanes: false } },
+			views: { initial: [{ id: 'v', name: 'B', kind: ViewKind.Board }] },
+		});
+		expect(idsOf(items(groupMenu, off)).filter((id) => id.startsWith('lane:'))).toEqual([]);
+	});
+
 	it('hides a group option offered once or not at all', () => {
 		const made = makeStore({ features: { grouping: { dateBuckets: [DateBucket.Month], orders: [] } } });
 		run(items(groupMenu, made), 'due', made);
-		expect(idsOf(items(groupMenu, made))).toEqual(['__none__', 'status', 'tags', 'due', 'done']);
+		expect(idsOf(items(groupMenu, made))).toEqual(['__none__', 'status', 'tags', 'due', 'done', 'hide-empty']);
 		// What a feature list leaves out cannot be set either.
 		made.store.setGroupOptions({ dateBucket: DateBucket.Year, orderMode: GroupOrder.CountAsc });
 		expect(made.store.view.groupBy?.dateBucket).toBeUndefined();

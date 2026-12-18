@@ -17,7 +17,7 @@ import {
 import { aggregatesFor } from '../engine/aggregate';
 import { arrayMove } from '../engine/columns';
 import { conditionsFor } from '../engine/filter';
-import { canGroupBy, groupSpecOf } from '../engine/group';
+import { canGroupBy, canLane, groupSpecOf } from '../engine/group';
 import { uid } from '../engine/view';
 import { iconParam, propertyIcon } from '../runtime/icons';
 import { storeOf } from '../runtime/store';
@@ -254,6 +254,34 @@ function groupOptionItems(grid: GridCtx): ActionItem[] {
 			)
 		);
 	}
+	if (store.features.grouping.lanes && grid.view.kind === ViewKind.Board) {
+		const lanes = grid.properties.filter(
+			(p) => p.key !== groupBy.key && canLane(p, store.features.grouping.allowedKinds)
+		);
+		if (lanes.length) {
+			items.push(
+				divider('d-lanes'),
+				section('s-lanes', grid.t('groupLanes')),
+				{
+					id: 'lane:',
+					name: grid.t('laneNone'),
+					checked: !groupBy.laneKey,
+					keepOpen: true,
+					run: (g) => g.setLane(undefined),
+				},
+				...lanes.map(
+					(p): ActionItem => ({
+						id: `lane:${p.key}`,
+						name: p.name,
+						icon: propertyIcon(p, 14, grid.config.icons),
+						checked: groupBy.laneKey === p.key,
+						keepOpen: true,
+						run: (g) => g.setLane(p.key),
+					})
+				)
+			);
+		}
+	}
 	if (orders.length > 1) {
 		const mode = groupBy.orderMode ?? GroupOrder.Manual;
 		items.push(
@@ -269,6 +297,15 @@ function groupOptionItems(grid: GridCtx): ActionItem[] {
 				})
 			)
 		);
+	}
+	if (store.features.grouping.showEmpty) {
+		items.push(divider('d-empty'), {
+			id: 'hide-empty',
+			name: grid.t('hideEmptyGroups'),
+			checked: !!groupBy.hideEmpty,
+			keepOpen: true,
+			run: (g) => g.setGroupOptions({ hideEmpty: !groupBy.hideEmpty || undefined }),
+		});
 	}
 	return items;
 }

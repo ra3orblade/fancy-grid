@@ -53,6 +53,7 @@ interface Resolved {
 	lineId?: string;
 	edge?: Edge;
 	groupId?: string;
+	laneId?: string;
 	/** Record line the dragged records are placed next to; none = end of the group. */
 	anchor?: RecordLine<any>;
 	anchorEdge: Edge;
@@ -74,24 +75,49 @@ class RecordSensor extends PointerSensor {
 	];
 }
 
-/** The smallest drop target under the pointer: a card wins over the column it sits in. */
-const underPointer: CollisionDetection = ({ droppableContainers, pointerCoordinates }) => {
-	if (!pointerCoordinates) return [];
-	const { x, y } = pointerCoordinates;
-	let best: (typeof droppableContainers)[number] | null = null;
-	let bestArea = Number.POSITIVE_INFINITY;
-	for (const container of droppableContainers) {
-		const rect = (container.data.current as DropData | undefined)?.element()?.getBoundingClientRect();
-		if (!rect || container.disabled) continue;
-		if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
-		const area = rect.width * rect.height;
-		if (area < bestArea) {
-			best = container;
-			bestArea = area;
+/**
+ * The drop target under the pointer: the innermost one, so a card wins over
+ * the column it sits in. It is hit-tested (`elementsFromPoint`), so a card
+ * scrolled out of a cell's view, whose box still lies under the pointer,
+ * is not chosen. `live` gives the real pointer: dnd-kit's coordinates drift
+ * once a container has auto-scrolled.
+ */
+const underPointer =
+	(live: () => { x: number; y: number }): CollisionDetection =>
+	({ droppableContainers, pointerCoordinates }) => {
+		if (!pointerCoordinates) return [];
+		const { x, y } = live();
+		const byElement = new Map<Element, (typeof droppableContainers)[number]>();
+		for (const container of droppableContainers) {
+			const el = (container.data.current as DropData | undefined)?.element();
+			if (el && !container.disabled) byElement.set(el, container);
 		}
-	}
-	return best ? [{ id: best.id, data: { droppableContainer: best, value: bestArea } }] : [];
-};
+		const hit = (best: (typeof droppableContainers)[number]) => [
+			{ id: best.id, data: { droppableContainer: best, value: 0 } },
+		];
+		if (typeof document.elementsFromPoint === 'function') {
+			for (const top of document.elementsFromPoint(x, y)) {
+				for (let el: Element | null = top; el; el = el.parentElement) {
+					const container = byElement.get(el);
+					if (container) return hit(container);
+				}
+			}
+			return [];
+		}
+		// No hit testing (a test DOM): the smallest box around the pointer.
+		let best: (typeof droppableContainers)[number] | null = null;
+		let bestArea = Number.POSITIVE_INFINITY;
+		for (const [el, container] of byElement) {
+			const rect = el.getBoundingClientRect();
+			if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+			const area = rect.width * rect.height;
+			if (area < bestArea) {
+				best = container;
+				bestArea = area;
+			}
+		}
+		return best ? hit(best) : [];
+	};
 
 function resolve<TRecord>(
 	store: GridStore<TRecord>,
@@ -110,16 +136,28 @@ function resolve<TRecord>(
 		const line = store.lineOf({ recordId: '', lineId: data.lineId });
 		if (!line) return null;
 		const edge = before(element) ? InsertPlacement.Before : InsertPlacement.After;
-		return { lineId: line.id, edge, groupId: line.groupId, anchor: line, anchorEdge: edge };
+		return {
+			lineId: line.id,
+			edge,
+			groupId: line.groupId,
+			laneId: store.laneOf(line.recordId),
+			anchor: line,
+			anchorEdge: edge,
+		};
 	}
 
-	const inGroup = recordLines(store.lines).filter((l) => l.groupId === data.groupId);
+	// In a board lane, the cell's own cards; else the whole group's.
+	const { laneId } = data;
+	const inGroup = recordLines(store.lines).filter(
+		(l) => l.groupId === data.groupId && (laneId === undefined || store.laneOf(l.recordId) === laneId)
+	);
 	if (data.placement === InsertPlacement.Start) {
 		// A group header: the top of that group.
 		return {
 			lineId: data.lineId,
 			edge: InsertPlacement.After,
 			groupId: data.groupId,
+			laneId,
 			anchor: inGroup[0],
 			anchorEdge: InsertPlacement.Before,
 		};
@@ -130,6 +168,7 @@ function resolve<TRecord>(
 			lineId: data.lineId,
 			edge: InsertPlacement.Before,
 			groupId: data.groupId,
+			laneId,
 			anchor: inGroup[inGroup.length - 1],
 			anchorEdge: InsertPlacement.After,
 		};
@@ -143,6 +182,7 @@ function resolve<TRecord>(
 				lineId: line.id,
 				edge: InsertPlacement.Before,
 				groupId: data.groupId,
+				laneId,
 				anchor: line,
 				anchorEdge: InsertPlacement.Before,
 			};
@@ -152,6 +192,7 @@ function resolve<TRecord>(
 		lineId: last?.id,
 		edge: InsertPlacement.After,
 		groupId: data.groupId,
+		laneId,
 		anchor: last,
 		anchorEdge: InsertPlacement.After,
 	};
@@ -168,6 +209,7 @@ function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndPr
 	const target = useRef<Resolved | null>(null);
 	const origin = useRef<RecordLine<TRecord> | null>(null);
 	const pointer = useRef({ x: 0, y: 0 });
+	const collide = useMemo(() => underPointer(() => pointer.current), []);
 
 	// The real pointer position; dnd-kit's own coordinates lag behind auto-scroll.
 	const dragging = state.ids.length > 0;
@@ -205,10 +247,18 @@ function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndPr
 					prev.valid === !!next &&
 					prev.lineId === next?.lineId &&
 					prev.edge === next?.edge &&
-					prev.groupId === next?.groupId
+					prev.groupId === next?.groupId &&
+					prev.laneId === next?.laneId
 				)
 					return prev;
-				return { ids: prev.ids, lineId: next?.lineId, edge: next?.edge, groupId: next?.groupId, valid: !!next };
+				return {
+					ids: prev.ids,
+					lineId: next?.lineId,
+					edge: next?.edge,
+					groupId: next?.groupId,
+					laneId: next?.laneId,
+					valid: !!next,
+				};
 			});
 		},
 		[store, horizontal]
@@ -225,13 +275,13 @@ function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndPr
 			if (!drop || !from || !ids.length) return;
 			let anchor = drop.anchor;
 			if (anchor && ids.includes(anchor.recordId)) {
-				// Dropped onto itself in its own group: nothing moves.
-				if (anchor.groupId === from.groupId) return;
+				// Dropped onto itself in its own group and lane: nothing moves.
+				if (anchor.groupId === from.groupId && drop.laneId === store.laneOf(from.recordId)) return;
 				anchor = undefined;
 			}
 			if (anchor && drop.anchorEdge === InsertPlacement.Before)
-				store.reorderRecords(ids, anchor.recordId, drop.groupId, undefined, from.groupId);
-			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId, from.groupId);
+				store.reorderRecords(ids, anchor.recordId, drop.groupId, undefined, from.groupId, drop.laneId);
+			else store.reorderRecords(ids, null, drop.groupId, anchor?.recordId, from.groupId, drop.laneId);
 		},
 		[store, state.ids]
 	);
@@ -244,7 +294,7 @@ function RecordDnd<TRecord>({ store, horizontal = false, children }: RecordDndPr
 	return (
 		<DndContext
 			sensors={sensors}
-			collisionDetection={underPointer}
+			collisionDetection={collide}
 			onDragStart={onDragStart}
 			onDragMove={onDragMove}
 			onDragOver={onDragMove}

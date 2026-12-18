@@ -42,6 +42,7 @@ export interface ResolvedFeatures {
 		showEmpty: boolean;
 		dateBuckets: DateBucket[];
 		orders: GroupOrder[];
+		lanes: boolean;
 	};
 	aggregates: boolean;
 	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
@@ -156,6 +157,7 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 			showEmpty: grouping.showEmpty ?? true,
 			dateBuckets: grouping.dateBuckets ?? DEFAULT_DATE_BUCKETS,
 			orders: grouping.orders ?? DEFAULT_GROUP_ORDERS,
+			lanes: grouping.lanes ?? true,
 		},
 		aggregates: on(f.aggregates),
 		inlineCreate: {

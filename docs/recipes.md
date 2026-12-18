@@ -140,6 +140,24 @@ Groups of your own come from `group.getGroupId`; `getLabel` names them and `comp
 
 A remote source receives the span as `GridQuery.dateBucket`. Relative span names are locale keys (`relativeSpan.today`, …).
 
+## Board swimlanes
+
+```ts
+{ id: 'lanes', name: 'Lanes', kind: ViewKind.Board,
+	groupBy: { key: 'status', collapsed: [], hidden: [], order: [], laneKey: 'owner', hideEmpty: true } }
+```
+
+`GroupByState.laneKey` splits a board into horizontal lanes. Each lane repeats the columns, under one sticky row of column heads.
+
+- **Lane properties:** a property can be a lane when it groups and a card has one value of it: a select, a checkbox, or a reference with `maxCount: 1`. Dates and multi-valued kinds cannot; a date's span belongs to the columns.
+- **Moving cards:** dragging into another lane changes the lane property, and into another column the grouped property, both in one update. The ➕ in a cell creates a record with both values (`InsertPosition.laneId`).
+- **Collapsing:** collapsing a lane (`collapsedLanes`) takes its cards off the board and out of keyboard reach.
+- **Keyboard:** the keyboard walks each column lane by lane, as drawn.
+- **Loaded records only:** lanes are drawn from the loaded records.
+- **Cell height:** a cell taller than `--fg-lane-max-height` scrolls its cards.
+
+The group menu lists the lanes on boards, behind `features.grouping.lanes`. Its "Hide empty groups" (`GroupByState.hideEmpty`, any grouped view) drops groups and lanes with no records. With `features.grouping.showEmpty: false` they never show. `ctx.setLane(key)`, `ctx.toggleLane(id)` and `ctx.setGroupOptions({ hideEmpty })` do the same from code.
+
 ## A grid inside a page
 
 ```ts

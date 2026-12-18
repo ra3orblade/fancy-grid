@@ -229,15 +229,15 @@ export function GroupToggle<TRecord>({
 	store,
 	group,
 	collapsed,
-}: { store: GridStore<TRecord>; group: GroupInfo; collapsed: boolean }) {
-	const key = store.view.groupBy?.key;
-	const property = key ? store.getProperty(key) : undefined;
+	lane = false,
+}: { store: GridStore<TRecord>; group: GroupInfo; collapsed: boolean; lane?: boolean }) {
+	const property = lane ? store.laneProperty : store.getProperty(store.view.groupBy?.key ?? '');
 	return (
 		<button
 			type="button"
 			className="fg-group-toggle"
 			aria-expanded={!collapsed}
-			onClick={() => store.toggleGroup(group.id)}
+			onClick={() => (lane ? store.toggleLane(group.id) : store.toggleGroup(group.id))}
 		>
 			{collapsed ? (
 				<Glyph icons={store.config.icons} name={GridIcon.GroupCollapsed} size={12} weight="bold" />
@@ -250,9 +250,17 @@ export function GroupToggle<TRecord>({
 	);
 }
 
-export function AddButton<TRecord>({ store, groupId }: { store: GridStore<TRecord>; groupId?: string }) {
+export function AddButton<TRecord>({
+	store,
+	groupId,
+	laneId,
+}: { store: GridStore<TRecord>; groupId?: string; laneId?: string }) {
 	return (
-		<button type="button" className="fg-add-button" onClick={() => void store.createRecord({}, { groupId })}>
+		<button
+			type="button"
+			className="fg-add-button"
+			onClick={() => void store.createRecord({}, { groupId, laneId })}
+		>
 			<Glyph icons={store.config.icons} name={GridIcon.Add} size={14} />
 			{store.t('addRecord')}
 		</button>

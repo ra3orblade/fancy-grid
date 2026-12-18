@@ -106,15 +106,20 @@ export function useNativeDrag<TRecord>(
 		if (record)
 			return {
 				el: record.el,
-				at: { recordId: record.line.recordId, groupId: record.line.groupId },
+				at: {
+					recordId: record.line.recordId,
+					groupId: record.line.groupId,
+					laneId: store.laneOf(record.line.recordId),
+				},
 				onRecord: true,
 			};
 		const header = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-group-header]');
 		if (inRoot(header)) return { el: header, at: { groupId: header.dataset.groupHeader }, onRecord: true };
 		const column = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-board-group]');
+		const cell = inRoot(column) ? column : null;
 		return {
 			el: rootRef.current,
-			at: { groupId: inRoot(column) ? column.dataset.boardGroup : undefined },
+			at: { groupId: cell?.dataset.boardGroup, laneId: cell?.dataset.boardLane },
 			onRecord: false,
 		};
 	};

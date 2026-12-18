@@ -64,8 +64,11 @@ export interface GridCtx<TRecord = any> {
 	setSorts: (sorts: SortRule[]) => void;
 	setGroupBy: (key: string | undefined) => void;
 	/** Date bucket and group order of the grouped view. */
-	setGroupOptions: (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode'>>) => void;
+	setGroupOptions: (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode' | 'hideEmpty'>>) => void;
 	toggleGroup: (groupId: string) => void;
+	/** Board: split into lanes by a single-valued property (`GroupByState.laneKey`); undefined stops. */
+	setLane: (key: string | undefined) => void;
+	toggleLane: (laneId: string) => void;
 	search: string;
 	setSearch: (text: string) => void;
 	refresh: () => void;

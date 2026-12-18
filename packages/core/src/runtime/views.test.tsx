@@ -296,6 +296,96 @@ describe('BoardView', () => {
 	});
 });
 
+describe('BoardView lanes', () => {
+	const lanes: Partial<ViewInit> = {
+		kind: ViewKind.Board,
+		groupBy: { key: 'status', collapsed: [], hidden: [], order: [], laneKey: 'done' },
+	};
+	const cell = (root: ParentNode, group: string, lane: string) =>
+		root.querySelector<HTMLElement>(`.fg-board-column[data-board-group="${group}"][data-board-lane="${lane}"]`);
+
+	it('repeats the columns in a lane per value, under one row of column heads', () => {
+		const { el, store } = mount(lanes, <BoardView />);
+		expect(texts(el, '.fg-board-heads .fg-group-toggle').map((t) => t.replace(/\d+$/, ''))).toEqual([
+			'To do',
+			'Doing',
+			'Done',
+			'No value',
+		]);
+		expect([...el.querySelectorAll<HTMLElement>('.fg-board-lane')].map((l) => l.dataset.lane)).toEqual([
+			'false',
+			'true',
+		]);
+		expect(texts(el, '.fg-board-lane-head')).toEqual(['Unchecked3', 'Checked3']);
+		expect(titles(cell(el, 'todo', 'false')!)).toEqual(['Design grid', 'Item 10']);
+		expect(titles(cell(el, 'done', 'true')!)).toEqual(['Write docs', 'Item 9']);
+		expect(titles(cell(el, '__empty__', 'true')!)).toEqual(['api cleanup']);
+		expect(titles(cell(el, 'todo', 'true')!)).toEqual([]);
+		// The keyboard walks each column lane by lane, as drawn.
+		expect(store.nav.rows.map((id) => store.lineOf({ recordId: '', lineId: id })!.recordId)).toEqual([
+			'b',
+			'e',
+			'a',
+			'c',
+			'f',
+			'd',
+		]);
+	});
+
+	it('collapses a lane, which takes its cards off the board and the keyboard', () => {
+		const { el, store } = mount(lanes, <BoardView />);
+		click(el.querySelectorAll('.fg-board-lane-head .fg-group-toggle')[1]);
+		expect(store.view.groupBy!.collapsedLanes).toEqual(['true']);
+		expect(el.querySelector('.fg-board-lane[data-lane="true"] .fg-board-column')).toBeNull();
+		expect(store.nav.rows).toHaveLength(3);
+	});
+
+	it('moves a card across lanes and columns, and creates into a cell', async () => {
+		const { el, store } = mount(lanes, <BoardView />);
+		store.reorderRecords(['a'], null, 'todo', undefined, 'doing', 'true');
+		await act(async () => {});
+		expect(store.getRecord('a')).toMatchObject({ status: 'todo', done: true });
+		expect(titles(cell(el, 'todo', 'true')!)).toEqual(['Fix login']);
+		// Within its own lane only the column changes.
+		store.reorderRecords(['b'], null, 'doing', undefined, 'todo', 'false');
+		await act(async () => {});
+		expect(store.getRecord('b')).toMatchObject({ status: 'doing', done: false });
+
+		click(cell(el, 'done', 'false')!.querySelector('.fg-add-button'));
+		await act(async () => {});
+		const created = store.records.find((r) => !'abcdef'.includes(r.id))!;
+		expect(created).toMatchObject({ status: 'done', done: false });
+	});
+
+	it('hides empty lanes and groups when asked, and drops lanes outside a board', () => {
+		const { el, store } = mount(
+			{ ...lanes, groupBy: { ...lanes.groupBy!, laneKey: 'status', key: 'done' } },
+			<BoardView />,
+			{ features: { grouping: { allowedKinds: undefined } } }
+		);
+		// Status lanes include its declared options; "doing" and the empty value hold one card each.
+		expect([...el.querySelectorAll<HTMLElement>('.fg-board-lane')].map((l) => l.dataset.lane)).toEqual([
+			'todo',
+			'doing',
+			'done',
+			'__empty__',
+		]);
+		act(() => store.setLane(undefined));
+		expect(el.querySelector('.fg-board-lane')).toBeNull();
+		act(() => store.setLane('status'));
+		act(() => store.updateRecords([{ id: 'a', changes: { status: 'todo' } }]));
+		act(() => store.setGroupOptions({ hideEmpty: true }));
+		expect([...el.querySelectorAll<HTMLElement>('.fg-board-lane')].map((l) => l.dataset.lane)).toEqual([
+			'todo',
+			'done',
+			'__empty__',
+		]);
+		// Lanes belong to the board.
+		act(() => store.setViewKind(ViewKind.Grid));
+		expect(store.lanes).toBeNull();
+	});
+});
+
 describe('ChartView', () => {
 	const chart = (state: Partial<ChartState>, overrides = {}) =>
 		mount({ kind: ViewKind.Chart, chart: state }, <ChartView />, overrides);

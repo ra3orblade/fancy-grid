@@ -86,6 +86,12 @@ export interface GroupByState {
 	dateBucket?: DateBucket;
 	/** Default `GroupOrder.Manual`: the natural order, then `order`. */
 	orderMode?: GroupOrder;
+	/** Hide groups (and board lanes) with no records. Default false; `features.grouping.showEmpty: false` always hides them. */
+	hideEmpty?: boolean;
+	/** Board: split the columns into horizontal lanes by this single-valued property. */
+	laneKey?: string;
+	/** Lane ids the user collapsed. */
+	collapsedLanes?: string[];
 }
 
 /** Card options of the board and gallery layouts. */

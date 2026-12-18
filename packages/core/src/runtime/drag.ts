@@ -24,6 +24,8 @@ export interface DropData {
 	/** The line this target is: a record, a group header or an add row. */
 	lineId?: string;
 	groupId?: string;
+	/** Board lane of a column cell (`GroupByState.laneKey`). */
+	laneId?: string;
 	/** Not a record: the start (group header) or the end (add row, board column) of a group. */
 	placement?: InsertPlacement.Start | InsertPlacement.End;
 	element: () => HTMLElement | null;
@@ -38,6 +40,8 @@ export interface DndState {
 	edge?: Edge;
 	/** Group the drop would land in. */
 	groupId?: string;
+	/** Board lane the drop would land in. */
+	laneId?: string;
 	/** True while a drop is possible at the pointer. */
 	valid: boolean;
 }

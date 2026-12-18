@@ -25,7 +25,16 @@ import {
 	setFilterRowValue,
 } from './filter';
 import { type Task, getId, ids, properties, tasks } from './fixtures';
-import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords, moveToGroup } from './group';
+import {
+	EMPTY_GROUP,
+	arrangeGroups,
+	canGroupBy,
+	canLane,
+	groupRecords,
+	laneGroups,
+	laneIdOf,
+	moveToGroup,
+} from './group';
 import { propertyMap, runGroups, runQuery, selectRecords } from './query';
 import { applyManualOrder, moveIds, nextHeaderSort, sortRecords } from './sort';
 
@@ -352,6 +361,55 @@ describe('query', () => {
 		expect(ids(selectRecords(tasks, { ...base, manualOrder }, env))).toBe('feabcd');
 		const sorts = [{ id: 's', key: 'points', direction: SortDirection.Asc }];
 		expect(ids(selectRecords(tasks, { ...base, manualOrder, sorts }, env))).toBe('eadbfc');
+	});
+});
+
+describe('lanes', () => {
+	const prop = (key: string) => properties.find((p) => p.key === key)!;
+
+	it('takes single-valued grouping properties, not dates or lists', () => {
+		expect(['status', 'tags', 'due', 'done', 'points'].filter((k) => canLane(prop(k)))).toEqual(['status', 'done']);
+		const owner = {
+			key: 'owner',
+			kind: PropertyKind.Reference,
+			name: 'Owner',
+			maxCount: 1,
+			search: () => [],
+			resolve: () => [],
+		} satisfies PropertySpec;
+		expect(canLane(owner, [PropertyKind.Reference])).toBe(true);
+		expect(canLane({ ...owner, maxCount: 3 }, [PropertyKind.Reference])).toBe(false);
+	});
+
+	it('lists lanes in natural order over the loaded records, without duplicates', () => {
+		const { lanes, laneOf } = laneGroups([...tasks, tasks[0]!], prop('status'), getId, undefined);
+		expect(lanes.map((l) => [l.id, l.count])).toEqual([
+			['todo', 2],
+			['doing', 1],
+			['done', 2],
+			['__empty__', 1],
+		]);
+		expect(laneOf.get('d')).toBe('__empty__');
+		expect(laneIdOf(tasks[0]!, prop('done'))).toBe('false');
+		const few = tasks.filter((t) => t.status !== 'doing');
+		const state = { key: 'done', collapsed: [], hidden: [], order: [] };
+		expect(laneGroups(few, prop('status'), getId, state).lanes.map((l) => l.id)).toContain('doing');
+		expect(
+			laneGroups(few, prop('status'), getId, { ...state, hideEmpty: true }).lanes.map((l) => l.id)
+		).not.toContain('doing');
+		expect(
+			laneGroups(few, prop('status'), getId, state, { showEmpty: false }).lanes.map((l) => l.id)
+		).not.toContain('doing');
+	});
+
+	it('hides empty groups when the view asks', () => {
+		const groups = [
+			{ id: 'a', value: 'a', count: 2 },
+			{ id: 'b', value: 'b', count: 0 },
+		];
+		const state = { key: 'k', collapsed: [], hidden: [], order: [] };
+		expect(arrangeGroups(groups, state).map((g) => g.id)).toEqual(['a', 'b']);
+		expect(arrangeGroups(groups, { ...state, hideEmpty: true }).map((g) => g.id)).toEqual(['a']);
 	});
 });
 

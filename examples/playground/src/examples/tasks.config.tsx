@@ -113,6 +113,14 @@ export const tasksGrid = defineGrid<Task>({
 				groupBy: { key: 'status', collapsed: [], hidden: [], order: [] },
 			},
 			{
+				// Swimlanes: the status columns repeat in a lane per owner; empty columns are hidden.
+				id: 'lanes',
+				name: 'Lanes',
+				kind: ViewKind.Board,
+				properties: [{ key: 'name' }, { key: 'tags' }, { key: 'points' }, { key: 'due' }],
+				groupBy: { key: 'status', collapsed: [], hidden: [], order: [], laneKey: 'owner', hideEmpty: true },
+			},
+			{
 				// Relative date groups (Today, Yesterday, Previous 7 days…), largest first.
 				id: 'timeline-list',
 				name: 'By date',
@@ -180,7 +188,7 @@ export const tasksGrid = defineGrid<Task>({
 				},
 			},
 		],
-		storage: { key: 'playground.tasks.views.v6' },
+		storage: { key: 'playground.tasks.views.v7' },
 		// A computed cover, offered in the gallery settings beside the file property.
 		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
@@ -235,7 +243,20 @@ export const tasksGrid = defineGrid<Task>({
 	filterContext: { me: people[0]!.id },
 	// An icon before the title of finished tasks; row numbers in the gutter.
 	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null), rowNumbers: true },
-	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },
+	features: {
+		frozen: { count: 1, max: 3 },
+		// Owner (one person) can be a group or a board lane.
+		grouping: {
+			footers: false,
+			allowedKinds: [
+				PropertyKind.Select,
+				PropertyKind.MultiSelect,
+				PropertyKind.Checkbox,
+				PropertyKind.Date,
+				PropertyKind.Reference,
+			],
+		},
+	},
 	lifecycle: {
 		onRecordOpen: (task) => console.log('[tasks] open', task.id, task.name),
 	},

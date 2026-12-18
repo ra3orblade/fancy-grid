@@ -41,6 +41,30 @@ export interface GroupOptions {
 }
 
 /** The property's `group` spec, when it has one. */
+/**
+ * Whether a property can split a board into lanes: it groups, and a record
+ * has one value of it, so each card sits in one lane. Dates are left out:
+ * their span belongs to the columns.
+ */
+export function canLane(property: PropertySpec, allowed: PropertyKind[] = DEFAULT_GROUP_KINDS): boolean {
+	if (!canGroupBy(property, allowed)) return false;
+	switch (property.kind) {
+		case PropertyKind.Date:
+		case PropertyKind.MultiSelect:
+		case PropertyKind.File:
+			return false;
+		case PropertyKind.Reference:
+			return property.maxCount === 1;
+		default:
+			return true;
+	}
+}
+
+/** The lane a record sits in: its first group id under the lane property. */
+export function laneIdOf<TRecord>(record: TRecord, property: PropertySpec<TRecord>): string {
+	return groupIdsOf(getValue(record, property), property)[0] ?? EMPTY_GROUP;
+}
+
 export function groupSpecOf(property: PropertySpec): GroupSpec | undefined {
 	return typeof property.group === 'object' ? property.group : undefined;
 }
@@ -183,5 +207,34 @@ export function arrangeGroups(groups: GroupInfo[], state: GroupByState | undefin
 			.map((x) => x.group);
 	}
 	const hidden = new Set(state?.hidden ?? []);
-	return out.filter((g) => !hidden.has(g.id) && (showEmpty || g.count > 0));
+	const keepEmpty = showEmpty && !state?.hideEmpty;
+	return out.filter((g) => !hidden.has(g.id) && (keepEmpty || g.count > 0));
+}
+
+export interface Lanes {
+	/** In the lane property's natural order; each `count` is that lane's loaded records. */
+	lanes: GroupInfo[];
+	/** Record id → lane id. */
+	laneOf: Map<string, string>;
+}
+
+/** Board lanes over the loaded records (`GroupByState.laneKey`). */
+export function laneGroups<TRecord>(
+	records: TRecord[],
+	property: PropertySpec<TRecord>,
+	getId: (record: TRecord) => string,
+	state: GroupByState | undefined,
+	options: { ctx?: any; showEmpty?: boolean } = {}
+): Lanes {
+	const seen = new Set<string>();
+	const unique = records.filter((r) => {
+		const id = getId(r);
+		if (seen.has(id)) return false;
+		seen.add(id);
+		return true;
+	});
+	const laneOf = new Map(unique.map((r) => [getId(r), laneIdOf(r, property)]));
+	const keepEmpty = (options.showEmpty ?? true) && !state?.hideEmpty;
+	const { groups } = groupRecords(unique, property, options.ctx);
+	return { lanes: groups.filter((g) => keepEmpty || g.count > 0), laneOf };
 }

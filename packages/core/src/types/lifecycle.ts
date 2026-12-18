@@ -12,6 +12,8 @@ import type { ViewState } from './view';
 export interface DropTarget {
 	recordId?: string;
 	groupId?: string;
+	/** Board lane (`GroupByState.laneKey`). */
+	laneId?: string;
 }
 
 export interface LifecycleConfig<TRecord = any> {

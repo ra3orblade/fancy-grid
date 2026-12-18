@@ -65,6 +65,8 @@ export interface InsertPosition {
 	/** Reference record for Before / After. */
 	anchorId?: string;
 	groupId?: string;
+	/** Board lane the record was made in (`GroupByState.laneKey`). */
+	laneId?: string;
 }
 
 export interface RecordChange<TRecord = any> {

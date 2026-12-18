@@ -18,7 +18,16 @@ import {
 	setFilterRowValue,
 } from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
-import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
+import {
+	type Lanes,
+	arrangeGroups,
+	canGroupBy,
+	canLane,
+	groupIdsOf,
+	groupValue,
+	laneGroups,
+	moveToGroup,
+} from '../engine/group';
 import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
@@ -454,10 +463,28 @@ export class GridStore<TRecord = any> {
 			collapsed: string[] | undefined,
 			addRow: boolean,
 			footers: boolean,
-			expansion: LineExpansion<TRecord> | undefined
+			expansion: LineExpansion<TRecord> | undefined,
+			lanes: Lanes | null,
+			collapsedLanes: string[] | undefined
 		): Line<TRecord>[] => {
 			const getId = this.adapter.getId;
 			const byGroup = groups ? new Map(Object.entries(buckets).map(([id, b]) => [id, b.records])) : undefined;
+			if (byGroup && lanes) {
+				// Board lanes: each column lists its cards lane by lane, as drawn, without collapsed lanes.
+				const rank = new Map(lanes.lanes.map((lane, i) => [lane.id, i]));
+				const hidden = new Set(collapsedLanes ?? []);
+				const laneRank = (r: TRecord) => rank.get(lanes.laneOf.get(getId(r))!) ?? -1;
+				for (const [id, records] of byGroup) {
+					const kept = records.filter((r) => laneRank(r) !== -1 && !hidden.has(lanes.laneOf.get(getId(r))!));
+					byGroup.set(
+						id,
+						kept
+							.map((r, i) => ({ r, i, rank: laneRank(r) }))
+							.sort((a, b) => a.rank - b.rank || a.i - b.i)
+							.map((x) => x.r)
+					);
+				}
+			}
 			const built = groups
 				? buildLines({ getId, groups, byGroup, collapsed, addRow, groupFooters: footers, expansion })
 				: buildLines({ getId, records: buckets[UNGROUPED]?.records ?? [], addRow, expansion });
@@ -476,9 +503,77 @@ export class GridStore<TRecord = any> {
 			this.view.groupBy?.collapsed,
 			this.canCreate,
 			this.features.aggregates && this.features.grouping.footers && this.view.kind === ViewKind.Grid,
-			this.expansionMemo(this.config.views?.expansion, this.view.expanded, this.canExpandRows)
+			this.expansionMemo(this.config.views?.expansion, this.view.expanded, this.canExpandRows),
+			this.lanes,
+			this.view.groupBy?.collapsedLanes
 		);
 	}
+
+	/** The board's lane property (`GroupByState.laneKey`), when it has one it can use. */
+	get laneProperty(): PropertySpec<TRecord> | undefined {
+		const groupBy = this.view.groupBy;
+		const key = groupBy?.laneKey;
+		const { grouping } = this.features;
+		if (!key || key === groupBy.key || this.view.kind !== ViewKind.Board || !grouping.lanes || !this.state.groups)
+			return undefined;
+		const property = this.propMap.get(key);
+		return property && canLane(property, grouping.allowedKinds) ? property : undefined;
+	}
+
+	private lanesMemo = memo(
+		(
+			buckets: Record<string, Bucket<TRecord>>,
+			property: PropertySpec<TRecord> | undefined,
+			groupBy: GroupByState | undefined,
+			showEmpty: boolean
+		): Lanes | null =>
+			property
+				? laneGroups(
+						Object.values(buckets).flatMap((b) => b.records),
+						property,
+						this.adapter.getId,
+						groupBy,
+						{ ctx: this.ctx, showEmpty }
+					)
+				: null
+	);
+
+	/** Board lanes over the loaded records, or null without a lane property. */
+	get lanes(): Lanes | null {
+		return this.lanesMemo(
+			this.state.buckets,
+			this.laneProperty,
+			this.view.groupBy,
+			this.features.grouping.showEmpty
+		);
+	}
+
+	/** The lane a loaded record sits in, when the board has lanes. */
+	laneOf = (recordId: string): string | undefined => this.lanes?.laneOf.get(recordId);
+
+	/** Split the board into lanes by a property, or (undefined) stop. */
+	setLane = (key: string | undefined): void => {
+		const groupBy = this.view.groupBy;
+		if (!groupBy || !this.features.grouping.lanes) return;
+		const property = key ? this.propMap.get(key) : undefined;
+		if (key && (key === groupBy.key || !property || !canLane(property, this.features.grouping.allowedKinds)))
+			return;
+		this.updateView({ groupBy: { ...groupBy, laneKey: key, collapsedLanes: [] } });
+	};
+
+	toggleLane = (laneId: string): void => {
+		const groupBy = this.view.groupBy;
+		if (!groupBy) return;
+		const collapsed = groupBy.collapsedLanes ?? [];
+		this.updateView({
+			groupBy: {
+				...groupBy,
+				collapsedLanes: collapsed.includes(laneId)
+					? collapsed.filter((id) => id !== laneId)
+					: [...collapsed, laneId],
+			},
+		});
+	};
 
 	/** Rows open in place: the feature is on, the config says how, and the layout draws rows. */
 	get canExpandRows(): boolean {
@@ -950,8 +1045,12 @@ export class GridStore<TRecord = any> {
 		const property = key ? this.propMap.get(key) : undefined;
 		if (key && (!property || !this.canGroup || !canGroupBy(property, this.features.grouping.allowedKinds))) return;
 		// The order mode is the view's; the date bucket belongs to the property it was chosen for.
-		const orderMode = this.view.groupBy?.orderMode;
-		this.updateView({ groupBy: key ? { key, collapsed: [], hidden: [], order: [], orderMode } : undefined });
+		// The view's own choices carry over: order mode, empty groups, and lanes by another property.
+		const { orderMode, hideEmpty, laneKey } = this.view.groupBy ?? {};
+		const lane = laneKey && laneKey !== key ? { laneKey, collapsedLanes: [] } : {};
+		this.updateView({
+			groupBy: key ? { key, collapsed: [], hidden: [], order: [], orderMode, hideEmpty, ...lane } : undefined,
+		});
 		this.track(AnalyticsEventKind.GroupChange, { key });
 	};
 
@@ -965,7 +1064,7 @@ export class GridStore<TRecord = any> {
 	};
 
 	/** Date bucket and group order of the grouped view; ignored when it is not grouped. */
-	setGroupOptions = (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode'>>): void => {
+	setGroupOptions = (patch: Partial<Pick<GroupByState, 'dateBucket' | 'orderMode' | 'hideEmpty'>>): void => {
 		const { groupBy } = this.view;
 		if (!groupBy) return;
 		const { grouping } = this.features;
@@ -1301,6 +1400,9 @@ export class GridStore<TRecord = any> {
 		if (groupProperty && position.groupId !== undefined) {
 			seed[groupProperty.key] = groupValue(position.groupId, groupProperty);
 		}
+		const laneProperty = this.laneProperty;
+		if (laneProperty && position.laneId !== undefined)
+			seed[laneProperty.key] = groupValue(position.laneId, laneProperty);
 		try {
 			const record = await create({ ...seed, ...init } as Partial<TRecord>, position);
 			const id = this.adapter.getId(record);
@@ -1397,7 +1499,8 @@ export class GridStore<TRecord = any> {
 		beforeId: string | null,
 		groupId?: string,
 		afterId?: string,
-		fromGroupId?: string
+		fromGroupId?: string,
+		laneId?: string
 	): void => {
 		if (!this.canReorder || !ids.length) return;
 		const run = async () => {
@@ -1418,10 +1521,18 @@ export class GridStore<TRecord = any> {
 			}
 			const manualOrder = moveIds(base, ids, before);
 
-			// Dropping into another group changes the grouped property.
+			// Dropping into another group changes the grouped property; into another lane, the lane property.
 			const groupProperty = view.groupBy ? this.propMap.get(view.groupBy.key) : undefined;
+			const changes = new Map<string, Record<string, unknown>>();
+			const laneProperty = this.laneProperty;
+			if (laneProperty && laneId !== undefined) {
+				for (const id of ids) {
+					if (this.laneOf(id) !== laneId)
+						changes.set(id, { [laneProperty.key]: groupValue(laneId, laneProperty) });
+				}
+			}
 			if (groupProperty && groupId !== undefined && groupId !== fromGroupId) {
-				const changes = ids.flatMap((id) => {
+				const moved = ids.flatMap((id) => {
 					const record = this.getRecord(id);
 					if (!record) return [];
 					const value = getValue(record, groupProperty);
@@ -1430,9 +1541,12 @@ export class GridStore<TRecord = any> {
 					const inSource = fromGroupId !== undefined && ids.includes(fromGroupId);
 					const next = moveToGroup(value, groupProperty, inSource ? fromGroupId : undefined, groupId);
 					if (ids.includes(groupId) && !inSource) return [];
-					return [{ id, changes: { [groupProperty.key]: next } }];
+					return [{ id, next }];
 				});
-				if (changes.length) this.updateRecords(changes);
+				for (const { id, next } of moved) changes.set(id, { ...changes.get(id), [groupProperty.key]: next });
+			}
+			if (changes.size) {
+				this.updateRecords([...changes].map(([id, patch]) => ({ id, changes: patch as Partial<TRecord> })));
 			}
 			if (ownsOrder) {
 				// The store keeps the order: hand the move over and draw what it answers.
@@ -1708,6 +1822,8 @@ export class GridStore<TRecord = any> {
 			setGroupBy: store.setGroupBy,
 			setGroupOptions: store.setGroupOptions,
 			toggleGroup: store.toggleGroup,
+			setLane: store.setLane,
+			toggleLane: store.toggleLane,
 			setSearch: store.setSearch,
 			refresh: store.refresh,
 			getRecord: store.getRecord,
