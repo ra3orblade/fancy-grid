@@ -28,6 +28,7 @@ import {
 	InsertPlacement,
 	NavDirection,
 	RowHeight,
+	RowOpenTrigger,
 	SelectionMode,
 	SourceEventKind,
 	ViewKind,
@@ -1158,6 +1159,12 @@ export class GridStore<TRecord = any> {
 		};
 		void run();
 	};
+
+	/** A plain click on a row or card opens its record (`RowOpenTrigger.RowClick`). */
+	get opensOnClick(): boolean {
+		const { rowOpen } = this.features;
+		return rowOpen.enabled && rowOpen.trigger === RowOpenTrigger.RowClick && !!this.config.lifecycle?.onRecordOpen;
+	}
 
 	openRecord = (id: string): void => {
 		const record = this.getRecord(id);

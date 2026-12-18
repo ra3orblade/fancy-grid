@@ -225,6 +225,8 @@ export enum RowOpenTrigger {
 	Button = 'button',
 	PrimaryClick = 'primaryClick',
 	DoubleClick = 'doubleClick',
+	/** A plain click anywhere on the row or card. */
+	RowClick = 'rowClick',
 }
 
 /** Where a newly created record is inserted. */

@@ -136,6 +136,7 @@ function CardInner<TRecord>(p: CardProps<TRecord>) {
 			data-dragging={p.dragging || undefined}
 			data-draggable={dnd.enabled || undefined}
 			data-drop={p.drop}
+			data-openable={store.opensOnClick || undefined}
 		>
 			{p.cover ? (
 				<div className="fg-card-cover" aria-hidden="true">
@@ -249,6 +250,10 @@ export function cardHandlers<TRecord>(store: GridStore<TRecord>, rootRef: RefObj
 			if (e.button !== 0 || store.isInteractive(e.target) || isEditor(e.target)) return;
 			const line = lineFromEvent(store, rootRef.current, e.target);
 			if (!line) return;
+			if (store.opensOnClick && !(e.shiftKey || e.metaKey || e.ctrlKey || e.altKey)) {
+				store.openRecord(line.recordId);
+				return;
+			}
 			const fieldEl = (e.target as HTMLElement).closest<HTMLElement>('[data-key]');
 			const key = fieldEl?.dataset.key ?? store.primaryKey;
 			const property = key ? store.getProperty(key) : undefined;

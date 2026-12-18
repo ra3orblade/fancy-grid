@@ -253,6 +253,7 @@ function RecordRowInner<TRecord>(p: RowProps<TRecord>) {
 			data-selected={p.selected || undefined}
 			data-dragging={p.dragging || undefined}
 			data-drop={p.drop}
+			data-openable={store.opensOnClick || undefined}
 		>
 			{gutter ? (
 				<div className="fg-gutter" style={{ width: gutter }}>
@@ -520,7 +521,7 @@ export function GridView<TRecord = any>() {
 		}
 		const property = store.getProperty(cell.key);
 		const toggles = property && editorKindOf(property) === EditorKind.Toggle;
-		if (same && !current.range && !toggles) {
+		if (same && !current.range && !toggles && !store.opensOnClick) {
 			// Second click on the active cell enters it.
 			e.preventDefault();
 			store.activate(cell);
@@ -565,10 +566,15 @@ export function GridView<TRecord = any>() {
 	};
 
 	const onClick = (e: ReactMouseEvent) => {
-		if (!features.rowOpen.enabled || features.rowOpen.trigger !== RowOpenTrigger.PrimaryClick || ownsEvent(e))
-			return;
+		if (!features.rowOpen.enabled || e.button !== 0 || ownsEvent(e)) return;
 		const cell = cellFromEvent(e.target);
-		if (cell && store.getProperty(cell.key)?.primary) store.openRecord(cell.recordId);
+		if (!cell) return;
+		if (store.opensOnClick) {
+			// A modified click selects or extends; a drag that made a range is not a click.
+			if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || store.getState().range) return;
+			store.openRecord(cell.recordId);
+		} else if (features.rowOpen.trigger === RowOpenTrigger.PrimaryClick && store.getProperty(cell.key)?.primary)
+			store.openRecord(cell.recordId);
 	};
 
 	const onContextMenu = (e: ReactMouseEvent) => {

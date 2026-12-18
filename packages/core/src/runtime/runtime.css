@@ -473,6 +473,13 @@
 	background: var(--fg-row-bg, var(--fg-bg));
 }
 
+/* Rows and cards a plain click opens (RowOpenTrigger.RowClick). */
+.fg-row[data-openable],
+.fg-row[data-openable] .fg-cell,
+.fg-card[data-openable] {
+	cursor: pointer;
+}
+
 .fg-cell {
 	gap: 6px;
 	padding: 0 var(--fg-cell-padding-x);

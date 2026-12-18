@@ -2,7 +2,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { properties } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
-import { GridIcon, PropertyKind, RowHeight, SortDirection, ViewKind } from '../types/enums';
+import { GridIcon, PropertyKind, RowHeight, RowOpenTrigger, SortDirection, ViewKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
@@ -156,5 +156,71 @@ describe('interactive content in cells', () => {
 		expect(button).not.toBeNull();
 		click(button);
 		expect(made.store.getState().activeCell).toBeNull();
+	});
+});
+
+describe('RowOpenTrigger.RowClick', () => {
+	const withOpen = (extra: Overrides = {}) => {
+		const opened: string[] = [];
+		const made = mount({
+			properties: [
+				...properties,
+				{
+					key: 'go',
+					kind: PropertyKind.Custom,
+					name: 'Go',
+					cell: { render: () => <button type="button">go</button> },
+				},
+			],
+			features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+			lifecycle: { onRecordOpen: (r: { id: string }) => opened.push(r.id) },
+			...extra,
+		});
+		const cell = (line: number, key: string) =>
+			made.el
+				.querySelectorAll<HTMLElement>('.fg-body > .fg-row[data-line]')
+				[line]!.querySelector<HTMLElement>(`[data-key="${key}"]`)!;
+		return { ...made, opened, cell };
+	};
+
+	it('opens the record on a plain click anywhere on the row', () => {
+		const { opened, cell, el } = withOpen();
+		click(cell(0, 'points'));
+		click(cell(2, 'status'));
+		expect(opened).toEqual(['a', 'c']);
+		expect(el.querySelector('.fg-body > .fg-row[data-openable]')).not.toBeNull();
+	});
+
+	it('does not open on a modified click, on a control, or on a second click into the cell', () => {
+		const { opened, cell, store } = withOpen();
+		const target = cell(1, 'points');
+		act(() => {
+			target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true }));
+			target.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0, shiftKey: true }));
+		});
+		click(cell(1, 'go').querySelector('button'));
+		expect(opened).toEqual([]);
+		click(target);
+		click(target);
+		expect(opened).toEqual(['b', 'b']);
+		expect(store.getState().editing).toBeNull();
+	});
+
+	it('marks nothing openable without onRecordOpen', () => {
+		const { el } = withOpen({ lifecycle: {} });
+		expect(el.querySelector('[data-openable]')).toBeNull();
+	});
+
+	it('opens from a card too', () => {
+		const opened: string[] = [];
+		const made = makeStore({
+			views: { initial: [{ id: 'v', name: 'List', kind: ViewKind.List }] },
+			features: { rowOpen: { trigger: RowOpenTrigger.RowClick } },
+			lifecycle: { onRecordOpen: (r: { id: string }) => opened.push(r.id) },
+		});
+		const el = render(withStore(made.store, <ListView />));
+		click(el.querySelectorAll('.fg-card')[1]!.querySelector('[data-key="points"]'));
+		expect(opened).toEqual(['b']);
+		expect(made.store.getState().editing).toBeNull();
 	});
 });
