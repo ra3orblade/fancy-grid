@@ -3,7 +3,7 @@
 All notable changes to `@react-fancy-grid/core` are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0
 
 - `SourceKind.Store`: records owned by the host's state library (MobX, TanStack Query, Zustand, Redux…) through `getSnapshot` + `subscribe`. Loading state, paging, updates, creation, removal and reordering are handed to the store; pending writes are drawn over the snapshot until their promise settles.
 - A grid whose source kind changes while mounted now listens to the new source.

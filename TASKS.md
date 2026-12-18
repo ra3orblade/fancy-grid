@@ -12,18 +12,18 @@ What Swarm's grids need, and fancy-grid already has: read-only memory/store sour
 
 | ID | Task | Depends | Status |
 | --- | --- | --- | --- |
-| SW-1 | Auto height: the grid sizes to its rows and virtualises against the nearest scrolling ancestor | | todo |
-| SW-2 | Fill width: flex columns share the container's leftover width | | todo |
-| SW-3 | Header click sorts (asc → desc → none), as an option | | todo |
-| SW-4 | `RowOpenTrigger.RowClick`: a single click anywhere on a row opens it | SW-5 | todo |
-| SW-5 | Interactive content in cells: buttons, links and inputs keep their clicks | | todo |
-| SW-6 | Pinned edge columns: a fixed leading status column and a trailing row-actions column | SW-5 | todo |
-| SW-7 | Icon set override for every built-in icon | | todo |
-| SW-8 | Row and header heights in px (compact density) | | todo |
-| SW-9 | Filter row: one text input per column under the header | | todo |
-| SW-10 | Static table preset for small read-only tables, with selectable text | SW-1, SW-2 | todo |
-| SW-11 | Store source under polling: replaced snapshots keep scroll, focus, menus and unchanged rows | | todo |
-| SW-12 | Bundle weight: a grid-only import for bundlers without code splitting | | todo |
+| SW-1 | Auto height: the grid sizes to its rows and virtualises against the nearest scrolling ancestor | | done |
+| SW-2 | Fill width: flex columns share the container's leftover width | | done |
+| SW-3 | Header click sorts (asc → desc → none), as an option | | done |
+| SW-4 | `RowOpenTrigger.RowClick`: a single click anywhere on a row opens it | SW-5 | done |
+| SW-5 | Interactive content in cells: buttons, links and inputs keep their clicks | | done |
+| SW-6 | Pinned edge columns: a fixed leading status column and a trailing row-actions column | SW-5 | done |
+| SW-7 | Icon set override for every built-in icon | | done |
+| SW-8 | Row and header heights in px (compact density) | | done |
+| SW-9 | Filter row: one text input per column under the header | | done |
+| SW-10 | Static table preset for small read-only tables, with selectable text | SW-1, SW-2 | done |
+| SW-11 | Store source under polling: replaced snapshots keep scroll, focus, menus and unchanged rows | | done |
+| SW-12 | Bundle weight: a grid-only import for bundlers without code splitting | | done |
 
 ### SW-1 Auto height
 
@@ -131,21 +131,21 @@ Brainstorm also needs these planned SW tasks: SW-1, SW-2, SW-3, SW-4, SW-5 (its 
 
 | ID | Task | Depends | Status |
 | --- | --- | --- | --- |
-| BS-1 | Board drop on a MultiSelect / Reference group keeps the record's other values | | todo |
-| BS-2 | Several custom view kinds per grid | | todo |
-| BS-3 | Custom record renderer for list and card layouts | | todo |
-| BS-4 | Computed groups: labels, order, date buckets, order by count | | todo |
-| BS-5 | Controlled active record (master/detail) | | todo |
-| BS-6 | Host context menu for records | | todo |
-| BS-7 | Drag and drop across the grid's edge | | todo |
-| BS-8 | Expandable rows and child rows | BS-3 | todo |
-| BS-9 | Record icon and computed cover; gallery aspect and hidden labels | | todo |
-| BS-10 | Per-view column label, icon-only header, wrap; row numbers | | todo |
-| BS-11 | Filter values that point at a property, now, or host context; last/next N days | | todo |
-| BS-12 | Board swimlanes and hidden empty columns | BS-4 | todo |
-| BS-13 | Calendar layout | BS-2 | todo |
-| BS-14 | Timeline layout | BS-2 | todo |
-| BS-15 | Add a property from the grid | | todo |
+| BS-1 | Board drop on a MultiSelect / Reference group keeps the record's other values | | done |
+| BS-2 | Several custom view kinds per grid | | done |
+| BS-3 | Custom record renderer for list and card layouts | | done |
+| BS-4 | Computed groups: labels, order, date buckets, order by count | | done |
+| BS-5 | Controlled active record (master/detail) | | done |
+| BS-6 | Host context menu for records | | done |
+| BS-7 | Drag and drop across the grid's edge | | done |
+| BS-8 | Expandable rows and child rows | BS-3 | done |
+| BS-9 | Record icon and computed cover; gallery aspect and hidden labels | | done |
+| BS-10 | Per-view column label, icon-only header, wrap; row numbers | | done |
+| BS-11 | Filter values that point at a property, now, or host context; last/next N days | | done |
+| BS-12 | Board swimlanes and hidden empty columns | BS-4 | done |
+| BS-13 | Calendar layout | BS-2 | done |
+| BS-14 | Timeline layout | BS-2 | done |
+| BS-15 | Add a property from the grid | | done |
 
 ### BS-1 MultiSelect board drop keeps other values
 
