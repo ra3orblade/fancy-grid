@@ -14,7 +14,7 @@ import { conditionsFor, dateRange, defaultsFromFilter, flattenRules, matchFilter
 import { type Task, getId, ids, properties, tasks } from './fixtures';
 import { EMPTY_GROUP, arrangeGroups, canGroupBy, groupRecords, moveToGroup } from './group';
 import { propertyMap, runGroups, runQuery, selectRecords } from './query';
-import { applyManualOrder, moveIds, sortRecords } from './sort';
+import { applyManualOrder, moveIds, nextHeaderSort, sortRecords } from './sort';
 
 const map = propertyMap(properties);
 const prop = (key: string) => map.get(key)!;
@@ -254,5 +254,46 @@ describe('moveToGroup', () => {
 			group: { getGroupId: (v: string[]) => v.map((id) => id.toUpperCase()) },
 		} as PropertySpec;
 		expect(moveToGroup(['a', 'b'], custom, 'A', 'C')).toEqual(['C']);
+	});
+});
+
+describe('nextHeaderSort', () => {
+	const opts = {
+		cycle: [SortDirection.Asc, SortDirection.Desc],
+		append: false,
+		empty: EmptyPlacement.End,
+		id: () => 'new',
+	};
+	const rule = (key: string, direction: SortDirection, id = key) => ({
+		id,
+		key,
+		direction,
+		empty: EmptyPlacement.End,
+	});
+
+	it('steps one column through asc, desc and none', () => {
+		const one = nextHeaderSort([], 'points', opts);
+		expect(one).toEqual([rule('points', SortDirection.Asc, 'new')]);
+		const two = nextHeaderSort(one, 'points', opts);
+		expect(two).toEqual([rule('points', SortDirection.Desc, 'new')]);
+		expect(nextHeaderSort(two, 'points', opts)).toEqual([]);
+	});
+
+	it('replaces other sorts, or keeps them in place when appending', () => {
+		const sorts = [rule('name', SortDirection.Asc), rule('points', SortDirection.Asc)];
+		expect(nextHeaderSort(sorts, 'due', opts)).toEqual([rule('due', SortDirection.Asc, 'new')]);
+		const appended = nextHeaderSort(sorts, 'name', { ...opts, append: true });
+		expect(appended).toEqual([rule('name', SortDirection.Desc), rule('points', SortDirection.Asc)]);
+		expect(nextHeaderSort(sorts, 'due', { ...opts, append: true }).map((s) => s.key)).toEqual([
+			'name',
+			'points',
+			'due',
+		]);
+	});
+
+	it('follows a custom cycle', () => {
+		const desc = { ...opts, cycle: [SortDirection.Desc] };
+		expect(nextHeaderSort([], 'points', desc)[0]!.direction).toBe(SortDirection.Desc);
+		expect(nextHeaderSort([rule('points', SortDirection.Desc)], 'points', desc)).toEqual([]);
 	});
 });

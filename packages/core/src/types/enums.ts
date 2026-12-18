@@ -141,6 +141,14 @@ export enum SortDirection {
 	Desc = 'desc',
 }
 
+/** What a click on a column header does. */
+export enum HeaderClick {
+	/** Opens the column's menu. */
+	Menu = 'menu',
+	/** Steps the column through `features.sorting.cycle`; the menu moves to a caret and right-click. */
+	Sort = 'sort',
+}
+
 /** Where empty values land when sorting. */
 export enum EmptyPlacement {
 	Start = 'start',

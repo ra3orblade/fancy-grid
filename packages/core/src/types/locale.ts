@@ -50,6 +50,7 @@ export const defaultLocale = {
 	copy: 'Copy',
 	copyLink: 'Copy link',
 	openLink: 'Open link',
+	columnMenu: '{name} options',
 	hide: 'Hide',
 	showAll: 'Show all',
 	hideAll: 'Hide all',

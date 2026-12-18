@@ -2,7 +2,16 @@ import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { properties } from '../engine/fixtures';
 import { cleanup, click, makeStore, press, render, withStore } from '../test/dom';
-import { GridIcon, PropertyKind, RowHeight, RowOpenTrigger, SortDirection, ViewKind } from '../types/enums';
+import {
+	GridIcon,
+	GridMenu,
+	HeaderClick,
+	PropertyKind,
+	RowHeight,
+	RowOpenTrigger,
+	SortDirection,
+	ViewKind,
+} from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import { GridView } from './grid-view';
 import { ListView } from './list-view';
@@ -222,5 +231,77 @@ describe('RowOpenTrigger.RowClick', () => {
 		click(el.querySelectorAll('.fg-card')[1]!.querySelector('[data-key="points"]'));
 		expect(opened).toEqual(['b']);
 		expect(made.store.getState().editing).toBeNull();
+	});
+});
+
+describe('HeaderClick.Sort', () => {
+	const sorting = (extra: object = {}) => ({ sorting: { headerClick: HeaderClick.Sort, ...extra } });
+	const head = (el: HTMLElement, key: string) => el.querySelector<HTMLElement>(`.fg-head-cell[data-key="${key}"]`)!;
+	const sorts = (store: { view: { sorts: { key: string; direction: SortDirection }[] } }) =>
+		store.view.sorts.map((s) => `${s.key}:${s.direction}`);
+
+	it('cycles a column through asc, desc and none', () => {
+		const { el, store, openMenu } = mount({ features: sorting() });
+		click(head(el, 'points'));
+		expect(sorts(store)).toEqual(['points:asc']);
+		click(head(el, 'points'));
+		expect(sorts(store)).toEqual(['points:desc']);
+		click(head(el, 'points'));
+		expect(sorts(store)).toEqual([]);
+		expect(openMenu).not.toHaveBeenCalled();
+		expect(head(el, 'points').getAttribute('aria-sort')).toBeNull();
+	});
+
+	it('replaces the sort on a click and appends on Shift+click', () => {
+		const { el, store } = mount({ features: sorting() });
+		click(head(el, 'points'));
+		click(head(el, 'name'));
+		expect(sorts(store)).toEqual(['name:asc']);
+		act(() => {
+			head(el, 'points').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+		});
+		expect(sorts(store)).toEqual(['name:asc', 'points:asc']);
+	});
+
+	it('follows the configured cycle', () => {
+		const { el, store } = mount({ features: sorting({ cycle: [SortDirection.Desc] }) });
+		click(head(el, 'points'));
+		expect(sorts(store)).toEqual(['points:desc']);
+		click(head(el, 'points'));
+		expect(sorts(store)).toEqual([]);
+	});
+
+	it('moves the column menu to a caret and right-click', () => {
+		const { el, openMenu, store } = mount({ features: sorting() });
+		click(head(el, 'points').querySelector('.fg-head-menu'));
+		expect(openMenu.mock.calls[0]![0]).toBe(GridMenu.PropertyEdit);
+		expect(store.view.sorts).toEqual([]);
+		act(() => {
+			head(el, 'name').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+		});
+		expect(openMenu).toHaveBeenCalledTimes(2);
+	});
+
+	it('sorts from the keyboard', () => {
+		const { el, store } = mount({ features: sorting() });
+		expect(head(el, 'points').tabIndex).toBe(0);
+		press(head(el, 'points'), 'Enter');
+		press(head(el, 'points'), ' ');
+		expect(sorts(store)).toEqual(['points:desc']);
+	});
+
+	it('leaves a column with sort: false, and the default mode, to the menu', () => {
+		const unsortable = properties.map((p) => (p.key === 'points' ? { ...p, sort: false as const } : p));
+		const { el, store, openMenu } = mount({ properties: unsortable, features: sorting() });
+		click(head(el, 'points'));
+		expect(store.view.sorts).toEqual([]);
+		expect(openMenu).toHaveBeenCalledTimes(1);
+		expect(head(el, 'points').querySelector('.fg-head-menu')).toBeNull();
+
+		const plain = mount();
+		click(head(plain.el, 'points'));
+		expect(plain.store.view.sorts).toEqual([]);
+		expect(plain.openMenu.mock.calls[0]![0]).toBe(GridMenu.PropertyEdit);
+		expect(head(plain.el, 'points').querySelector('.fg-head-menu')).toBeNull();
 	});
 });

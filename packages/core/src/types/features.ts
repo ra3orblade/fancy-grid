@@ -3,7 +3,16 @@
  * the behaviour and its UI (hard rule 4). Unless noted, a feature is on.
  */
 
-import type { InsertPlacement, PropertyKind, RowHeight, RowOpenTrigger, SelectionMode, ViewKind } from './enums';
+import type {
+	HeaderClick,
+	InsertPlacement,
+	PropertyKind,
+	RowHeight,
+	RowOpenTrigger,
+	SelectionMode,
+	SortDirection,
+	ViewKind,
+} from './enums';
 
 export type Feature<TOptions = {}> = boolean | TOptions;
 
@@ -64,6 +73,15 @@ export interface ViewsFeatureOptions {
 	kinds?: ViewKind[];
 }
 
+export interface SortingOptions {
+	/** Several sorts at once. Default true. */
+	multi?: boolean;
+	/** What a header click does. Default `HeaderClick.Menu`. */
+	headerClick?: HeaderClick;
+	/** Directions a sorting header click steps through before unsorting. Default asc, desc. */
+	cycle?: SortDirection[];
+}
+
 export interface InteractiveContentOptions {
 	/**
 	 * Elements inside a cell or card that keep their own clicks and keys:
@@ -91,7 +109,7 @@ export interface FeaturesConfig {
 	inlineCreate?: Feature<InlineCreateOptions>;
 	search?: Feature<SearchOptions>;
 	filtering?: Feature<{ nested?: boolean }>;
-	sorting?: Feature<{ multi?: boolean }>;
+	sorting?: Feature<SortingOptions>;
 	wrap?: Feature;
 	rowHeight?: Feature<{ options?: RowHeight[]; default?: RowHeight }>;
 	views?: Feature<ViewsFeatureOptions>;

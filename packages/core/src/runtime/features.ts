@@ -3,7 +3,16 @@
  */
 
 import { DEFAULT_GROUP_KINDS } from '../engine/group';
-import { InsertPlacement, type PropertyKind, RowHeight, RowOpenTrigger, SelectionMode, ViewKind } from '../types/enums';
+import {
+	HeaderClick,
+	InsertPlacement,
+	type PropertyKind,
+	RowHeight,
+	RowOpenTrigger,
+	SelectionMode,
+	SortDirection,
+	ViewKind,
+} from '../types/enums';
 import type { Feature, FeaturesConfig } from '../types/features';
 
 export interface ResolvedFeatures {
@@ -23,7 +32,7 @@ export interface ResolvedFeatures {
 	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
 	search: { enabled: boolean; debounceMs: number; keys?: string[] };
 	filtering: { enabled: boolean; nested: boolean };
-	sorting: { enabled: boolean; multi: boolean };
+	sorting: { enabled: boolean; multi: boolean; headerClick: HeaderClick; cycle: SortDirection[] };
 	wrap: boolean;
 	rowHeight: { enabled: boolean; options: RowHeight[]; default: RowHeight };
 	views: {
@@ -112,7 +121,12 @@ export function resolveFeatures(f: FeaturesConfig = {}): ResolvedFeatures {
 		},
 		search: { enabled: on(f.search), debounceMs: search.debounceMs ?? 200, keys: search.keys },
 		filtering: { enabled: on(f.filtering), nested: opts(f.filtering).nested ?? true },
-		sorting: { enabled: on(f.sorting), multi: opts(f.sorting).multi ?? true },
+		sorting: {
+			enabled: on(f.sorting),
+			multi: opts(f.sorting).multi ?? true,
+			headerClick: opts(f.sorting).headerClick ?? HeaderClick.Menu,
+			cycle: opts(f.sorting).cycle ?? [SortDirection.Asc, SortDirection.Desc],
+		},
 		wrap: on(f.wrap),
 		rowHeight: {
 			enabled: on(f.rowHeight),

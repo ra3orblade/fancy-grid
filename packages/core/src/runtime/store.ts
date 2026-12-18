@@ -15,7 +15,7 @@ import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '
 import { type Line, type RecordLine, buildLines, recordLines } from '../engine/lines';
 import { type NavGrid, moveCell } from '../engine/navigation';
 import { propertyMap } from '../engine/query';
-import { moveIds } from '../engine/sort';
+import { moveIds, nextHeaderSort } from '../engine/sort';
 import { getValue, setValue } from '../engine/values';
 import { normalizeView, normalizeViews, uid } from '../engine/view';
 import type { ColumnWidthMetrics, GridMetrics } from '../types/chrome';
@@ -24,7 +24,9 @@ import {
 	AggregateKind,
 	AnalyticsEventKind,
 	EditorKind,
+	EmptyPlacement,
 	type GridMenu,
+	HeaderClick,
 	InsertPlacement,
 	NavDirection,
 	RowHeight,
@@ -671,6 +673,27 @@ export class GridStore<TRecord = any> {
 	setSorts = (sorts: SortRule[]): void => {
 		this.updateView({ sorts });
 		this.track(AnalyticsEventKind.SortChange);
+	};
+
+	/** True when a click on this column's header sorts it (`features.sorting.headerClick`). */
+	sortsOnHeaderClick = (key: string): boolean => {
+		const { sorting } = this.features;
+		const property = this.propMap.get(key);
+		return sorting.enabled && sorting.headerClick === HeaderClick.Sort && !!property && property.sort !== false;
+	};
+
+	/** A header click: the next step of `features.sorting.cycle`. `append` keeps the other sorts. */
+	sortByHeader = (key: string, append = false): void => {
+		if (!this.sortsOnHeaderClick(key)) return;
+		const { sorting } = this.features;
+		this.setSorts(
+			nextHeaderSort(this.view.sorts, key, {
+				cycle: sorting.cycle,
+				append: append && sorting.multi,
+				empty: EmptyPlacement.End,
+				id: () => uid('sort'),
+			})
+		);
 	};
 
 	setGroupBy = (key: string | undefined): void => {

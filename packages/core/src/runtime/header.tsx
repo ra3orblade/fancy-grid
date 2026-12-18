@@ -65,6 +65,9 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 	};
 	if (column.frozen) style.left = gutter + column.left;
 	const { role: _role, tabIndex: _tabIndex, ...dragAttributes } = attributes;
+	const sorts = store.sortsOnHeaderClick(column.key);
+	const openMenu = (anchor: Element) => store.openMenu(GridMenu.PropertyEdit, anchor, { key: column.key });
+	const hasMenu = store.config.menus?.[GridMenu.PropertyEdit] !== false;
 
 	return (
 		<div
@@ -78,12 +81,20 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 			data-frozen={column.frozen || undefined}
 			data-frozen-last={lastFrozen || undefined}
 			data-dragging={isDragging || undefined}
+			data-sorts={sorts || undefined}
 			{...dragAttributes}
 			{...listeners}
-			onClick={(e) => store.openMenu(GridMenu.PropertyEdit, e.currentTarget, { key: column.key })}
+			tabIndex={sorts ? 0 : undefined}
+			onClick={(e) => (sorts ? store.sortByHeader(column.key, e.shiftKey) : openMenu(e.currentTarget))}
+			onKeyDown={(e) => {
+				if (!sorts || (e.key !== 'Enter' && e.key !== ' ')) return;
+				e.preventDefault();
+				e.stopPropagation();
+				store.sortByHeader(column.key, e.shiftKey);
+			}}
 			onContextMenu={(e) => {
 				e.preventDefault();
-				store.openMenu(GridMenu.PropertyEdit, e.currentTarget, { key: column.key });
+				openMenu(e.currentTarget);
 			}}
 		>
 			<PropertyIcon property={column.property} icons={store.config.icons} />
@@ -96,6 +107,21 @@ function HeadCell<TRecord>({ store, column, gutter, lastFrozen, sortable }: Head
 						<Glyph icons={store.config.icons} name={GridIcon.SortDesc} size={12} />
 					)}
 				</span>
+			) : null}
+			{sorts && hasMenu ? (
+				<button
+					type="button"
+					className="fg-head-menu"
+					aria-label={store.t('columnMenu', { name: column.property.name })}
+					tabIndex={-1}
+					onPointerDown={(e) => e.stopPropagation()}
+					onClick={(e) => {
+						e.stopPropagation();
+						openMenu(e.currentTarget.parentElement!);
+					}}
+				>
+					<Glyph icons={store.config.icons} name={GridIcon.HeaderMenu} size={12} />
+				</button>
 			) : null}
 			{store.features.columnResize ? (
 				<span

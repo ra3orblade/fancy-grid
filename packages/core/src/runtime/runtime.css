@@ -824,6 +824,37 @@
 	color: var(--fg-accent);
 }
 
+/* Sorting headers (HeaderClick.Sort): the column menu sits behind a caret shown on hover and focus. */
+.fg-head-menu {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	margin-left: auto;
+	padding: 2px;
+	border: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+	opacity: 0;
+}
+
+.fg-head-cell:hover .fg-head-menu,
+.fg-head-cell:focus-within .fg-head-menu,
+.fg-head-cell:focus-visible .fg-head-menu {
+	opacity: 1;
+}
+
+.fg-head-menu:hover {
+	background: var(--fg-control-hover-bg);
+}
+
+.fg-head-cell[data-sorts]:focus-visible {
+	outline: 2px solid var(--fg-accent);
+	outline-offset: -2px;
+}
+
 .fg-resize {
 	position: absolute;
 	top: 0;
