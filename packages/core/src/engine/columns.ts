@@ -3,7 +3,7 @@
  */
 
 import type { ColumnWidthMetrics } from '../types/chrome';
-import { Pin, PropertyKind } from '../types/enums';
+import { Align, Pin, PropertyKind } from '../types/enums';
 import type { PropertySpec } from '../types/property';
 import type { ViewProperty } from '../types/view';
 
@@ -27,6 +27,14 @@ export const DEFAULT_COLUMN_WIDTHS: ColumnWidthMetrics = {
  */
 export function flexWeight(property: PropertySpec, widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS): number {
 	return property.width?.flex ?? (property.width?.default === undefined ? (widths.flex ?? 0) : 0);
+}
+
+/**
+ * A column's alignment: the view's choice, then the property's, then right for numbers. Body
+ * cells, the header and the filter-row input all read it, so a column lines up as one.
+ */
+export function columnAlign(view: Pick<ViewProperty, 'align'>, property: PropertySpec): Align {
+	return view.align ?? property.align ?? (property.kind === PropertyKind.Number ? Align.Right : Align.Left);
 }
 
 export function defaultWidth(property: PropertySpec, widths: ColumnWidthMetrics = DEFAULT_COLUMN_WIDTHS): number {

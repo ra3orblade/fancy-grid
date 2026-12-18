@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	Align,
 	CalendarRange,
 	CardAspect,
 	CardCover,
@@ -16,7 +17,15 @@ import {
 import type { PropertySpec } from '../types/property';
 import type { ViewState } from '../types/view';
 import { decodeTsv, encodeTsv, planPaste, serializeRange } from './clipboard';
-import { DEFAULT_COLUMN_WIDTHS, arrayMove, clampWidth, flexWeight, isOffered, layoutColumns } from './columns';
+import {
+	DEFAULT_COLUMN_WIDTHS,
+	arrayMove,
+	clampWidth,
+	columnAlign,
+	flexWeight,
+	isOffered,
+	layoutColumns,
+} from './columns';
 import { getId, properties, tasks } from './fixtures';
 import { canGroupBy, groupRecords } from './group';
 import { buildLines, keepLines, recordLines } from './lines';
@@ -383,5 +392,17 @@ describe('lines', () => {
 		expect(records).toHaveLength(6); // bug 3 + api 2 + empty 1; ui collapsed
 		expect(records.map((r) => r.recordIndex)).toEqual([0, 1, 2, 3, 4, 5]);
 		expect(lines.filter((l) => l.kind === LineKind.AddRow)).toHaveLength(3);
+	});
+});
+
+describe('columnAlign', () => {
+	const number = properties.find((p) => p.key === 'points')!;
+	const text = properties.find((p) => p.key === 'name')!;
+
+	it('takes the view, then the property, then right for numbers', () => {
+		expect(columnAlign({}, number)).toBe(Align.Right);
+		expect(columnAlign({}, text)).toBe(Align.Left);
+		expect(columnAlign({}, { ...text, align: Align.Center })).toBe(Align.Center);
+		expect(columnAlign({ align: Align.Left }, number)).toBe(Align.Left);
 	});
 });

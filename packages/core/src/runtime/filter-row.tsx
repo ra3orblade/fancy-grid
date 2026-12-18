@@ -6,7 +6,7 @@
  */
 
 import { type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import type { ColumnLayout } from '../engine/columns';
+import { type ColumnLayout, columnAlign } from '../engine/columns';
 import { PinnedCells, type VisibleColumns } from './grid-view';
 import { useGridStore } from './hooks';
 import type { GridStore } from './store';
@@ -102,7 +102,7 @@ function FilterInput<TRecord>({ store, column, value }: FilterInputProps<TRecord
 			value={text}
 			placeholder={store.t('filterRowPlaceholder')}
 			aria-label={store.t('filterRowLabel', { name: column.property.name })}
-			data-align={column.property.align}
+			data-align={columnAlign(column.view, column.property)}
 			onChange={(e) => onChange(e.target.value)}
 			onKeyDown={onKeyDown}
 			onBlur={() => pending.current && write(text)}
