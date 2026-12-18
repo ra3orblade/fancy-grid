@@ -189,6 +189,30 @@ defineGrid({ ...presets.staticTable({ features: { sorting: { headerClick: Header
 
 A small read-only table that reads as plain HTML: no toolbar, filter bar, gutter, selection, cell navigation, editing, reordering or column menus; as tall as its rows (`GridHeight.Auto`); every column without a width of its own flexes (`metrics.columnWidth.flex: 1`). The preset is a partial config of `features`, `chrome` and `menus`; overrides merge over each. With `cellNavigation: false`, cell text can be selected and copied. See `static.config.tsx`.
 
+## Filters that point elsewhere
+
+```ts
+filterContext: { page: pageId, me: userId },
+views: { initial: [{ id: 'v', name: 'Here', filter: { id: 'root', operator: FilterOperator.And, rules: [
+	{ id: 'p', key: 'project', condition: FilterCondition.AnyOf, ref: { kind: FilterRefKind.Context, key: 'page' } },
+	{ id: 'd', key: 'due', condition: FilterCondition.Less, ref: { kind: FilterRefKind.Property, key: 'start' } },
+	{ id: 'n', key: 'updated', condition: FilterCondition.Less, ref: { kind: FilterRefKind.Now } },
+] } }] }
+```
+
+A rule with a `ref` compares with something other than its fixed `value`:
+- `Property`: another property of the same record.
+- `Now`: the current moment. Dates compare by day.
+- `Context`: an entry in `GridConfig.filterContext`.
+
+A record whose referenced value is empty only matches "is not". A ref that cannot be followed is ignored, like an incomplete rule. Examples are a removed property or a missing context key.
+
+The grid resolves context refs before it queries, so a data source receives plain values. Changing a referenced context value reloads the view. New records take that value as their default, so a task made in "Project is this page" belongs to the page.
+
+The filter menu's "Compare with" select offers these. Property lists only properties of the same kind, and Now appears only for date rules. `features.filtering.refs: false` removes the select.
+
+`DateQuickOption.LastNDays` and `NextNDays` are ranges of `value` days, today included. `DaysAgo` and `DaysFromNow` remain single days.
+
 ## Filter row
 
 ```ts

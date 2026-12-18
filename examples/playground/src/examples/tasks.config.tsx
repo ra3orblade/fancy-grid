@@ -7,6 +7,9 @@ import {
 	AggregateKind,
 	ChartKind,
 	DateBucket,
+	FilterCondition,
+	FilterOperator,
+	FilterRefKind,
 	GroupOrder,
 	PropertyKind,
 	SortDirection,
@@ -156,8 +159,28 @@ export const tasksGrid = defineGrid<Task>({
 				kind: ViewKind.Graph,
 				graph: { linkKeys: ['blockedBy', 'owner'], colorKey: 'status' },
 			},
+			{
+				// Rules that compare with now and with a value the host supplies (filterContext).
+				id: 'mine',
+				name: 'Mine, overdue',
+				kind: ViewKind.Grid,
+				filter: {
+					id: 'root',
+					operator: FilterOperator.And,
+					rules: [
+						{
+							id: 'me',
+							key: 'owner',
+							condition: FilterCondition.AnyOf,
+							ref: { kind: FilterRefKind.Context, key: 'me' },
+						},
+						{ id: 'late', key: 'due', condition: FilterCondition.Less, ref: { kind: FilterRefKind.Now } },
+						{ id: 'open', key: 'done', condition: FilterCondition.Equal, value: false },
+					],
+				},
+			},
 		],
-		storage: { key: 'playground.tasks.views.v5' },
+		storage: { key: 'playground.tasks.views.v6' },
 		// A computed cover, offered in the gallery settings beside the file property.
 		cards: { getCover: (task) => coverImage((task.name.length * 37) % 360), coverLabel: 'Generated' },
 		// Rows open in place (Alt+→ / Alt+← or the chevron): notes and blockers under the task.
@@ -208,6 +231,8 @@ export const tasksGrid = defineGrid<Task>({
 			},
 		},
 	},
+	// The signed-in user, for the "Mine" view's rule; new tasks there are theirs.
+	filterContext: { me: people[0]!.id },
 	// An icon before the title of finished tasks; row numbers in the gutter.
 	chrome: { getRecordIcon: (task) => (task.done ? '✅' : null), rowNumbers: true },
 	features: { frozen: { count: 1, max: 3 }, grouping: { footers: false } },

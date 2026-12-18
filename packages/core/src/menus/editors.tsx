@@ -22,6 +22,7 @@ import {
 } from '../engine/view';
 import { Tag } from '../runtime/cells/display';
 import { Glyph, type IconSet } from '../runtime/icons';
+import { storeOf } from '../runtime/store';
 import {
 	type AggregateKind,
 	CardAspect,
@@ -34,6 +35,7 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
 	GridIcon,
 	GridMenu,
 	PropertyKind,
@@ -357,7 +359,91 @@ function CellFileBody({ data }: { data: CellData }) {
 
 // ── Filter ──────────────────────────────────────────────────────────────
 
-const QUICK_WITH_DAYS = [DateQuickOption.DaysAgo, DateQuickOption.DaysFromNow];
+const QUICK_WITH_DAYS = [
+	DateQuickOption.DaysAgo,
+	DateQuickOption.DaysFromNow,
+	DateQuickOption.LastNDays,
+	DateQuickOption.NextNDays,
+];
+
+/** The select value for a rule compared with a fixed value. */
+const FIXED = 'value';
+
+/** What a rule can compare with besides a fixed value (`features.filtering.refs`). */
+function refSources(rule: FilterRule, property: PropertySpec, grid: GridMenuData['grid']) {
+	const props = grid.config.properties.filter(
+		(p: PropertySpec) => p.key !== rule.key && p.kind === property.kind && isOffered(p)
+	);
+	const context = Object.keys(grid.config.filterContext ?? {});
+	const kinds: FilterRefKind[] = [];
+	if (props.length) kinds.push(FilterRefKind.Property);
+	if (property.kind === PropertyKind.Date) kinds.push(FilterRefKind.Now);
+	if (context.length) kinds.push(FilterRefKind.Context);
+	return { kinds, props, context };
+}
+
+/** "Compare with": a fixed value, another property, now, or a context value. */
+function RuleSource({
+	rule,
+	property,
+	grid,
+	onChange,
+}: {
+	rule: FilterRule;
+	property: PropertySpec;
+	grid: GridMenuData['grid'];
+	onChange: (patch: Partial<FilterRule>) => void;
+}) {
+	const { kinds, props, context } = refSources(rule, property, grid);
+	if (!kinds.length && !rule.ref) return null;
+	const ref = rule.ref;
+	const firstKey = (kind: FilterRefKind) =>
+		kind === FilterRefKind.Property ? props[0]?.key : kind === FilterRefKind.Context ? context[0] : undefined;
+	const keys =
+		ref?.kind === FilterRefKind.Property
+			? props.map((p: PropertySpec) => p.key)
+			: ref?.kind === FilterRefKind.Context
+				? context
+				: [];
+	return (
+		<>
+			<Select
+				icons={grid.config.icons}
+				value={ref?.kind ?? FIXED}
+				aria-label={grid.t('filterRefSource')}
+				onChange={(e) => {
+					const kind = e.target.value === FIXED ? undefined : (e.target.value as FilterRefKind);
+					onChange({
+						ref: kind ? { kind, key: firstKey(kind) } : undefined,
+						value: undefined,
+						quickOption: undefined,
+					});
+				}}
+			>
+				<option value={FIXED}>{grid.t('filterRefValue')}</option>
+				{kinds.map((kind) => (
+					<option key={kind} value={kind}>
+						{grid.t(`filterRef.${kind}`)}
+					</option>
+				))}
+			</Select>
+			{keys.length ? (
+				<Select
+					icons={grid.config.icons}
+					value={ref?.key ?? ''}
+					aria-label={grid.t(`filterRef.${ref!.kind}`)}
+					onChange={(e) => onChange({ ref: { kind: ref!.kind, key: e.target.value } })}
+				>
+					{keys.map((key) => (
+						<option key={key} value={key}>
+							{ref!.kind === FilterRefKind.Property ? grid.getProperty(key)?.name : key}
+						</option>
+					))}
+				</Select>
+			) : null}
+		</>
+	);
+}
 
 function toDateInput(value: any): string {
 	const t = toTime(value);
@@ -379,7 +465,32 @@ function RuleValue({
 	onChange: (patch: Partial<FilterRule>) => void;
 }) {
 	if (!conditionNeedsValue(rule.condition)) return null;
+	const source = storeOf(grid).features.filtering.refs ? (
+		<RuleSource rule={rule} property={property} grid={grid} onChange={onChange} />
+	) : null;
+	if (rule.ref) return source;
+	const value = <FixedValue rule={rule} property={property} grid={grid} onChange={onChange} />;
+	return source ? (
+		<>
+			{source}
+			{value}
+		</>
+	) : (
+		value
+	);
+}
 
+function FixedValue({
+	rule,
+	property,
+	grid,
+	onChange,
+}: {
+	rule: FilterRule;
+	property: PropertySpec;
+	grid: GridMenuData['grid'];
+	onChange: (patch: Partial<FilterRule>) => void;
+}) {
 	switch (property.kind) {
 		case PropertyKind.Checkbox:
 			return (

@@ -2,6 +2,7 @@ import type { MenuConfig } from '@react-fancy-menus/core';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flattenRules } from '../engine/filter';
+import { properties } from '../engine/fixtures';
 import { GridView } from '../runtime/grid-view';
 import { byText, change, cleanup, click, makeStore, press, render, texts, withStore } from '../test/dom';
 import {
@@ -14,6 +15,7 @@ import {
 	DateBucket,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
 	GridMenu,
 	GroupOrder,
 	PropertyKind,
@@ -360,6 +362,57 @@ describe('filter menu', () => {
 
 		click(el.querySelector('.fg-rule .fg-menu-remove'));
 		expect(made.store.view.filter.rules).toEqual([]);
+	});
+
+	it('compares with now or a context value, which the host can change', () => {
+		const made = makeStore({ filterContext: { due: '2026-03-12' } });
+		const { store } = made;
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		change(el.querySelector('.fg-rule select'), 'due');
+		const source = () => el.querySelector<HTMLSelectElement>('select[aria-label="Compare with"]');
+		expect([...source()!.options].map((o) => o.textContent)).toEqual(['Value', 'Now', 'Context']);
+
+		change(source(), FilterRefKind.Now);
+		change(el.querySelectorAll('.fg-rule select')[1], FilterCondition.Less);
+		expect(flattenRules(store.view.filter)[0]).toMatchObject({
+			ref: { kind: FilterRefKind.Now },
+			value: undefined,
+		});
+		// Every dated fixture lies before today.
+		expect(store.records.map((r) => r.id)).toEqual(['a', 'b', 'd', 'e', 'f']);
+		expect(el.querySelector('.fg-rule input')).toBeNull();
+
+		change(source(), FilterRefKind.Context);
+		change(el.querySelectorAll('.fg-rule select')[1], FilterCondition.Equal);
+		expect(flattenRules(store.view.filter)[0]).toMatchObject({ ref: { kind: FilterRefKind.Context, key: 'due' } });
+		expect(store.records.map((r) => r.id)).toEqual(['b']);
+		// The host moves on to another day: the view reloads with it.
+		act(() => store.setConfig({ ...store.config, filterContext: { due: '2026-03-10' } }));
+		expect(store.records.map((r) => r.id)).toEqual(['a', 'd']);
+
+		change(source(), 'value');
+		expect(flattenRules(store.view.filter)[0]!.ref).toBeUndefined();
+		expect(el.querySelector('.fg-rule input[type="date"]')).not.toBeNull();
+	});
+
+	it('offers another property of the same kind, and no source switch when refs are off', () => {
+		const props = [...properties, { key: 'start', kind: PropertyKind.Date, name: 'Start' }];
+		const made = makeStore({ properties: props as any });
+		const { el } = body(filterMenu, made);
+		click(byText(el, '.fg-menu-action', 'Add filter'));
+		change(el.querySelector('.fg-rule select'), 'due');
+		change(el.querySelector('select[aria-label="Compare with"]'), FilterRefKind.Property);
+		const key = el.querySelector<HTMLSelectElement>('select[aria-label="Property"]')!;
+		expect([...key.options].map((o) => o.textContent)).toEqual(['Start']);
+		expect(flattenRules(made.store.view.filter)[0]!.ref).toEqual({ kind: FilterRefKind.Property, key: 'start' });
+		cleanup();
+
+		const off = makeStore({ features: { filtering: { refs: false } }, filterContext: { x: 1 } });
+		const menu = body(filterMenu, off).el;
+		click(byText(menu, '.fg-menu-action', 'Add filter'));
+		change(menu.querySelector('.fg-rule select'), 'due');
+		expect(menu.querySelector('select[aria-label="Compare with"]')).toBeNull();
 	});
 
 	it('switches between And and Or from the second rule', () => {

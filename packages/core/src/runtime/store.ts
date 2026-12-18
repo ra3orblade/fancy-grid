@@ -9,7 +9,14 @@ import type { StorageAdapter } from '@react-fancy-menus/core/types';
 import { aggregate } from '../engine/aggregate';
 import { chartCategoryProperties } from '../engine/chart';
 import { type ColumnsLayout, arrayMove, clampWidth, isOffered, layoutColumns } from '../engine/columns';
-import { defaultsFromFilter, filterRowCondition, filterRowRule, setFilterRowValue } from '../engine/filter';
+import {
+	contextRefsChanged,
+	defaultsFromFilter,
+	filterRowCondition,
+	filterRowRule,
+	resolveContextRefs,
+	setFilterRowValue,
+} from '../engine/filter';
 import { graphLinkProperties } from '../engine/graph';
 import { arrangeGroups, canGroupBy, groupIdsOf, groupValue, moveToGroup } from '../engine/group';
 import { type Line, type LineExpansion, type RecordLine, buildLines, keepLines, recordLines } from '../engine/lines';
@@ -297,6 +304,13 @@ export class GridStore<TRecord = any> {
 		let reload = false;
 		if (config.properties !== prev.properties) {
 			this.propMap = propertyMap(config.properties);
+			reload = true;
+		}
+		// New context values change what context-bound rules ask for.
+		if (
+			config.filterContext !== prev.filterContext &&
+			contextRefsChanged(this.view.filter, prev.filterContext, config.filterContext)
+		) {
 			reload = true;
 		}
 		if (config.source !== prev.source) {
@@ -970,11 +984,18 @@ export class GridStore<TRecord = any> {
 		this.reload();
 	};
 
+	/** The view's filter with `FilterRefKind.Context` refs replaced by `GridConfig.filterContext` values. */
+	private resolvedFilterMemo = memo(resolveContextRefs);
+
+	private get resolvedFilter(): FilterGroup {
+		return this.resolvedFilterMemo(this.view.filter, this.config.filterContext);
+	}
+
 	private baseQuery(): GridQuery {
 		const view = this.view;
 		const grouped = this.canGroup && !this.isFlat(view) && view.groupBy && this.propMap.has(view.groupBy.key);
 		return {
-			filter: this.features.filtering.enabled ? view.filter : { ...view.filter, rules: [] },
+			filter: this.features.filtering.enabled ? this.resolvedFilter : { ...view.filter, rules: [] },
 			sorts: this.features.sorting.enabled ? view.sorts : [],
 			search: this.features.search.enabled ? this.state.search : '',
 			groupBy: grouped ? view.groupBy!.key : undefined,
@@ -1275,7 +1296,7 @@ export class GridStore<TRecord = any> {
 		const view = this.view;
 		const position: InsertPosition = { placement: this.features.inlineCreate.placement, ...at };
 		// Pre-fill so the new record satisfies the active filter and lands in its group.
-		const seed: Record<string, any> = defaultsFromFilter(view.filter, this.propMap);
+		const seed: Record<string, any> = defaultsFromFilter(this.resolvedFilter, this.propMap);
 		const groupProperty = view.groupBy ? this.propMap.get(view.groupBy.key) : undefined;
 		if (groupProperty && position.groupId !== undefined) {
 			seed[groupProperty.key] = groupValue(position.groupId, groupProperty);

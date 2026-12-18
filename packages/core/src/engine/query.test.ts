@@ -5,20 +5,23 @@ import {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
 	PropertyKind,
 	SortDirection,
 } from '../types/enums';
 import type { PropertySpec } from '../types/property';
-import type { FilterGroup, FilterNode } from '../types/view';
+import type { FilterGroup, FilterNode, FilterRule } from '../types/view';
 import { aggregate, aggregatesFor, formatAggregate } from './aggregate';
 import {
 	conditionsFor,
+	contextRefsChanged,
 	dateRange,
 	defaultsFromFilter,
 	filterRowCondition,
 	filterRowRule,
 	flattenRules,
 	matchFilter,
+	resolveContextRefs,
 	setFilterRowValue,
 } from './filter';
 import { type Task, getId, ids, properties, tasks } from './fixtures';
@@ -109,6 +112,75 @@ describe('filter', () => {
 			map
 		);
 		expect(defaults).toEqual({ status: 'doing', done: true });
+	});
+});
+
+describe('filter refs and day ranges', () => {
+	const ref = (r: ReturnType<typeof rule>, kind: FilterRefKind, key?: string): FilterRule => ({
+		...r,
+		ref: { kind, key },
+	});
+	const starts: Record<string, string> = {
+		a: '2026-03-11T09:00:00',
+		b: '2026-03-01T09:00:00',
+		e: '2026-04-01T20:00:00',
+	};
+	const withStart = tasks.map((t) => ({ ...t, start: starts[t.id] ?? null }));
+	const map2 = propertyMap<any>([...properties, { key: 'start', kind: PropertyKind.Date, name: 'Start' }]);
+	const run = (group: FilterGroup, context?: Record<string, unknown>) =>
+		ids(withStart.filter((t) => matchFilter(t, group, map2, { now: NOW, context })));
+
+	it('the last and next N days are ranges that include today', () => {
+		expect(filter(and(rule('due', FilterCondition.Equal, 7, DateQuickOption.LastNDays)))).toBe('ad');
+		expect(filter(and(rule('due', FilterCondition.Equal, 3, DateQuickOption.NextNDays)))).toBe('abd');
+		expect(filter(and(rule('due', FilterCondition.Less, 7, DateQuickOption.LastNDays)))).toBe('f');
+		expect(filter(and(rule('due', FilterCondition.Greater, 3, DateQuickOption.NextNDays)))).toBe('e');
+		const [from, to] = dateRange(rule('due', FilterCondition.Equal, 7, DateQuickOption.LastNDays), NOW)!;
+		expect(Math.round((to - from) / 86_400_000)).toBe(7);
+		// No day count yet: the rule waits.
+		expect(filter(and(rule('due', FilterCondition.Equal, undefined, DateQuickOption.NextNDays)))).toBe('abcdef');
+	});
+
+	it('compares with another property of the same record', () => {
+		// Due before Start, by day; an empty Start only satisfies "is not".
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property, 'start')))).toBe('a');
+		expect(run(and(ref(rule('due', FilterCondition.Equal), FilterRefKind.Property, 'start')))).toBe('e');
+		expect(run(and(ref(rule('due', FilterCondition.NotEqual), FilterRefKind.Property, 'start')))).toBe('abcdf');
+		// A removed property, or none chosen, filters nothing out.
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property, 'gone')))).toBe('abcdef');
+		expect(run(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Property)))).toBe('abcdef');
+	});
+
+	it('compares with now, by day', () => {
+		expect(filter(and(ref(rule('due', FilterCondition.Less), FilterRefKind.Now)))).toBe('f');
+		expect(filter(and(ref(rule('due', FilterCondition.Equal), FilterRefKind.Now)))).toBe('ad');
+	});
+
+	it('compares with a context value, and resolves it for data sources', () => {
+		const mine = and(ref(rule('status', FilterCondition.AnyOf), FilterRefKind.Context, 'status'));
+		expect(run(mine, { status: 'todo' })).toBe('be');
+		expect(run(mine, { status: ['todo', 'done'] })).toBe('bcef');
+		expect(run(mine, {})).toBe('abcdef');
+
+		const resolved = resolveContextRefs(mine, { status: 'todo' });
+		expect(resolved.rules[0]).toEqual({
+			id: 'status-anyOf',
+			key: 'status',
+			condition: FilterCondition.AnyOf,
+			value: 'todo',
+		});
+		expect(filter(resolved)).toBe('be');
+		// New records take the context value on.
+		expect(defaultsFromFilter(resolved, map)).toEqual({ status: 'todo' });
+		expect(defaultsFromFilter(mine, map)).toEqual({});
+		// Nothing to resolve: the same group comes back.
+		const plain = and(rule('done', FilterCondition.Equal, true));
+		expect(resolveContextRefs(plain, { status: 'todo' })).toBe(plain);
+
+		expect(contextRefsChanged(mine, { status: 'todo' }, { status: 'todo', other: 1 })).toBe(false);
+		expect(contextRefsChanged(mine, { status: 'todo' }, { status: 'done' })).toBe(true);
+		expect(contextRefsChanged(mine, { status: 'todo' }, {})).toBe(true);
+		expect(contextRefsChanged(plain, { status: 'todo' }, { status: 'done' })).toBe(false);
 	});
 });
 

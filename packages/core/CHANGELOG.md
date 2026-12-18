@@ -33,6 +33,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Rows that open in place: `views.expansion` (`render`, `estimateHeight`, `getChildren`, `canExpand`), `ViewState.expanded`, `features.rowExpansion`, `LineKind.Detail`. A disclosure in the primary cell or list row, Alt+→/Alt+← (`keyboard.defaults.altArrowToExpand`), indented read-only child rows, `metrics.detailHeight` and `metrics.indentWidth`.
 - `chrome.getRecordIcon` before record titles (primary cell, list rows, cards); `views.cards.getCover` and `coverLabel` for computed gallery covers; `CardState.cover` (`CardCover`), `CardState.aspect` (`CardAspect`) and `CardState.hideLabels`, all in the view settings.
 - Column options per view: `ViewProperty.label`, `iconOnly` and `wrap`, in the column menu (Rename edits the header in place, `features.columnRename`); `chrome.rowNumbers`. New icon roles `GridIcon.Rename`, `Wrap`, `IconOnly`.
+- Filter rules that point elsewhere: `FilterRule.ref` (`FilterRefKind.Property`, `Now`, `Context`) with `GridConfig.filterContext`, a "Compare with" choice in the filter menu (`features.filtering.refs`), and `DateQuickOption.LastNDays` / `NextNDays` ranges.
 - Fixed: `normalizeView` dropped `ViewState.filterRow`, so a stored view lost its filter row on reload.
 - Fixed: moving a board card between columns of a multi-select or reference property replaced all its values with the target's; it now swaps only the source column's value.
 

@@ -591,6 +591,31 @@ for (const [example, settle] of [
 	await page.close();
 }
 
+// ── Filter refs (now, filterContext) ───────────────────────────────
+{
+	const page = await open('tasks');
+	const found = await page.evaluate(() => {
+		const tab = [...document.querySelectorAll('.fg-tab')].find((t) => t.textContent.includes('Mine, overdue'));
+		tab?.click();
+		return !!tab;
+	});
+	expect('refs: the view has a tab', found, true);
+	await sleep(300);
+	const owners = await page.$$eval('.fg-body > .fg-row[data-line] [data-key="owner"]', (l) =>
+		l.map((c) => c.textContent.trim())
+	);
+	expect("refs: only the signed-in user's tasks", owners, (o) => o.length > 0 && o.every((t) => t === 'Ada Novak'));
+	const dues = await page.$$eval('.fg-body > .fg-row[data-line] [data-key="due"]', (l) =>
+		l.map((c) => c.textContent.trim())
+	);
+	expect(
+		'refs: every one is due before today',
+		dues,
+		(d) => d.length > 0 && d.every((t) => t && new Date(t) < new Date(new Date().toDateString()))
+	);
+	await page.close();
+}
+
 // ── Column options per view (label, icon only, wrap) and row numbers ──
 {
 	const page = await open('tasks');

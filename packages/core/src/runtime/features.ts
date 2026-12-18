@@ -46,7 +46,7 @@ export interface ResolvedFeatures {
 	aggregates: boolean;
 	inlineCreate: { enabled: boolean; placement: InsertPlacement; shiftEnterCreatesBelow: boolean };
 	search: { enabled: boolean; debounceMs: number; keys?: string[] };
-	filtering: { enabled: boolean; nested: boolean };
+	filtering: { enabled: boolean; nested: boolean; refs: boolean };
 	filterRow: {
 		enabled: boolean;
 		visible: boolean;
@@ -164,7 +164,11 @@ export function resolveFeatures(f: FeaturesConfig = {}, can: GridCapabilities = 
 			shiftEnterCreatesBelow: create.shiftEnterCreatesBelow ?? true,
 		},
 		search: { enabled: on(f.search), debounceMs: search.debounceMs ?? 200, keys: search.keys },
-		filtering: { enabled: on(f.filtering), nested: opts(f.filtering).nested ?? true },
+		filtering: {
+			enabled: on(f.filtering),
+			nested: opts(f.filtering).nested ?? true,
+			refs: opts(f.filtering).refs ?? true,
+		},
 		filterRow: {
 			enabled: on(f.filtering) && on(f.filterRow),
 			visible: opts(f.filterRow).visible ?? false,

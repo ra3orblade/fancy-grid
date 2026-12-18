@@ -149,7 +149,12 @@ export interface FeaturesConfig {
 	aggregates?: Feature;
 	inlineCreate?: Feature<InlineCreateOptions>;
 	search?: Feature<SearchOptions>;
-	filtering?: Feature<{ nested?: boolean }>;
+	/**
+	 * `nested`: rule groups (default on). `refs`: rules can compare with another
+	 * property, now, or `GridConfig.filterContext` (`FilterRule.ref`), offered in
+	 * the filter menu (default on).
+	 */
+	filtering?: Feature<{ nested?: boolean; refs?: boolean }>;
 	/**
 	 * A row of inputs under the grid header, one per filterable column, each
 	 * writing one rule into the view's filter. Toggled from the property list

@@ -179,6 +179,20 @@ export enum DateQuickOption {
 	NextYear = 'nextYear',
 	DaysAgo = 'daysAgo',
 	DaysFromNow = 'daysFromNow',
+	/** The last `value` days, today included. */
+	LastNDays = 'lastNDays',
+	/** The next `value` days, today included. */
+	NextNDays = 'nextNDays',
+}
+
+/** Where a filter rule's value comes from when it is not fixed (`FilterRule.ref`). */
+export enum FilterRefKind {
+	/** Another property of the same record: "Due before Start". */
+	Property = 'property',
+	/** The current moment (dates compare by day): "Updated before now". */
+	Now = 'now',
+	/** A value the host supplies in `GridConfig.filterContext`: "Project is this page". */
+	Context = 'context',
 }
 
 export enum SortDirection {

@@ -33,6 +33,12 @@ export interface GridConfig<TRecord = any> {
 	 * `lifecycle.onCurrentRecordChange`; leave it out and the grid keeps it.
 	 */
 	currentRecordId?: string | null;
+	/**
+	 * Values filter rules can point at (`FilterRule.ref` of kind `Context`), by
+	 * key: the page an embedded list sits in, the signed-in user. A new value
+	 * reloads the view; new records take it on as the filter's default.
+	 */
+	filterContext?: Record<string, unknown>;
 	locale?: Partial<LocaleStrings>;
 	/** Storage for persisted views. Default: localStorage. */
 	storage?: StorageAdapter;

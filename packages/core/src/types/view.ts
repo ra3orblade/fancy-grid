@@ -19,6 +19,7 @@ import type {
 	EmptyPlacement,
 	FilterCondition,
 	FilterOperator,
+	FilterRefKind,
 	GroupOrder,
 	RowHeight,
 	SortDirection,
@@ -48,6 +49,14 @@ export interface FilterRule {
 	value?: any;
 	/** Date filters: relative preset; `value` is then a day count where relevant. */
 	quickOption?: DateQuickOption;
+	/** Compare against this instead of `value`. */
+	ref?: FilterRef;
+}
+
+export interface FilterRef {
+	kind: FilterRefKind;
+	/** The property (`Property`) or the `GridConfig.filterContext` entry (`Context`). */
+	key?: string;
 }
 
 export interface FilterGroup {
